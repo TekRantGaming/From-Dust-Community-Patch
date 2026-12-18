@@ -135,10 +135,20 @@ The pictures are fetched the first time the page opens and kept in `FromDust.Com
 
 ## Installation
 
-1. Download the latest release from this repository's Releases page.
-2. Extract the archive into the game folder, next to `From_Dust.exe`.
+Download the latest release from this repository's Releases page. There are two ways to install it.
 
-To uninstall, delete `dinput8.dll`, `FromDust.CommunityPatch.*` and the `FromDust.CommunityPatch.textures` and `FromDust.CommunityPatch.cache` folders.
+**The installer** (`FromDust.CommunityPatch-<version>-Installer.exe`): it finds From Dust in your Steam libraries and in Ubisoft Connect, or you choose the game folder yourself. Then it installs the patch, updates it, or removes it.
+- It keeps an existing `FromDust.CommunityPatch.ini`, so your settings stay.
+- If another `dinput8.dll` is in the folder, it moves it to `dinput8.dll.backup` and puts it back when you uninstall.
+- It can set `From_Dust.exe` to use 4 GB of memory, which the upscaled textures need. It keeps `From_Dust.exe.backup` and clears the flag again when you uninstall.
+- It asks for administrator rights only when Windows refuses a write, for example in `C:\Program Files (x86)`.
+- The installer is not signed, so Windows SmartScreen may warn you about it. Choose More info > Run anyway.
+
+**By hand** (`FromDust.CommunityPatch-<version>.zip`): extract it, open the `Game files` folder and drag everything in it into the game folder, next to `From_Dust.exe`. `HOW TO INSTALL.txt` in the zip explains each step.
+
+The controller works as soon as the patch is installed: the controls switch to the gamepad when you use it, and back to keyboard and mouse when you use those (`[Controller] AutoSwitch`).
+
+To uninstall, run the installer and choose Uninstall. To do it by hand, delete `dinput8.dll`, `FromDust.CommunityPatch.*` and the `FromDust.CommunityPatch.textures` and `FromDust.CommunityPatch.cache` folders.
 
 ## Compatibility
 
@@ -165,6 +175,8 @@ Requires Visual Studio 2022 with the C++ tools, or the LLVM MinGW toolchain (`bu
 | `build-clang.sh` | Builds `build/dinput8.dll` with clang (set `CLANG_BIN` to the toolchain's bin folder) |
 | `tools/prompts/gen_glyphs.py` | Draws the button artwork in `prompts/` (Python, Pillow) |
 | `release.bat` | Packs `dist/FromDust.CommunityPatch.zip` |
+| `build-installer.sh` | Builds the installer and the zip into `build/release/` (after `build-clang.sh`; `HUD_BIN` is the HUD button atlas from `tools/prompts/gen_hud.py`) |
+| `tools/installer/make_icon.py` | Draws `installer/installer.ico` (Python, Pillow) |
 | `shaders/build.py` | Compiles the water shaders (Windows SDK, Python) |
 | `tools/watertest.bat` | Compares the water shaders with the originals |
 | `tools/hang.py` | Analyzes a hang dump |

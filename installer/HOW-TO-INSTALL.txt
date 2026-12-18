@@ -1,0 +1,66 @@
+From Dust Community Patch by TRG
+================================
+
+This zip is for installing the patch by hand. The installer (FromDust.CommunityPatch-...-Installer.exe)
+does the same steps for you.
+
+
+1. Find the game's folder
+-------------------------
+It is the folder that has From_Dust.exe in it.
+
+  Steam:            in your Library, right-click From Dust, then Manage > Browse local files.
+                    Usually: C:\Program Files (x86)\Steam\steamapps\common\From Dust
+  Ubisoft Connect:  open From Dust, then Properties > Open folder.
+                    Usually: C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\games\From Dust
+
+
+2. Copy the files
+-----------------
+1. Extract this zip anywhere: right-click it, then Extract All.
+2. Open the "Game files" folder you extracted.
+3. Select everything in it (Ctrl+A).
+4. Drag the files into the game's folder, next to From_Dust.exe.
+5. If Windows asks:
+   - "Replace or skip?": choose Replace. You can skip FromDust.CommunityPatch.ini if you want to keep
+     your own settings from an earlier version.
+   - For administrator permission: choose Continue.
+
+After that, the game's folder should look like this:
+
+    From Dust\
+        From_Dust.exe                                   (the game's own)
+        dinput8.dll                                     (the patch)
+        FromDust.CommunityPatch.ini                     (its settings)
+        FromDust.CommunityPatch.esrgan.bin
+        FromDust.CommunityPatch.prompts-hud.bin
+        FromDust.CommunityPatch.prompts-playstation.dds
+        FromDust.CommunityPatch.prompts-xbox.dds
+        FromDust.CommunityPatch.license.txt
+        FromDust.CommunityPatch.third-party.txt
+
+Don't put the "Game files" folder itself in the game's folder: the files have to be next to
+From_Dust.exe. You don't need to copy this text file.
+
+
+3. Play
+-------
+Start From Dust as usual. The patch's settings are in the game: Help & Options > Community Patch Settings.
+For sharper textures, build them there under Textures. This uses your graphics card and takes a few
+minutes.
+
+
+Optional: 4 GB of memory
+------------------------
+The game is a 32-bit program and can use only 2 GB of memory. The upscaled textures fit better when it can
+use 4 GB. The installer can set this for you (it keeps a backup of From_Dust.exe); this zip can't. Without
+it the patch still works: it stops adding upscaled textures when memory runs short.
+
+
+Uninstall
+---------
+In the game's folder, delete dinput8.dll, every FromDust.CommunityPatch.* file, and the
+FromDust.CommunityPatch.textures and FromDust.CommunityPatch.cache folders. Your saved games are not touched.
+
+
+Not affiliated with Ubisoft. From Dust is a trademark of Ubisoft Entertainment.

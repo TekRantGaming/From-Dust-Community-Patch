@@ -1,0 +1,34 @@
+// The installer's resources. The patch's files are listed in payload.rc, which build-installer.sh writes.
+#include <winver.h>
+#include "resource.h"
+#include "../src/version.h"
+
+1 24 "installer.manifest"
+IDI_APP ICON "installer.ico"
+
+#include "payload.rc"              // written by build-installer.sh: the files, with their full paths
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION VERSION_NUMBERS
+PRODUCTVERSION VERSION_NUMBERS
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "TRG"
+            VALUE "FileDescription", "From Dust Community Patch installer"
+            VALUE "FileVersion", VERSION
+            VALUE "LegalCopyright", "MIT License"
+            VALUE "OriginalFilename", "FromDust.CommunityPatch.Installer.exe"
+            VALUE "ProductName", "From Dust Community Patch by TRG"
+            VALUE "ProductVersion", VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
