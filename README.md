@@ -40,6 +40,7 @@ An open-source community patch for the PC version of From Dust: controller and 4
 - Controller list refreshed when a controller is plugged in after the game started
 - Xbox Series and PlayStation button prompts, chosen by the controller in use
 - Controller buttons skip videos and cutscenes
+- On-screen keyboard wherever the game asks for text (the profile name): it opens by itself when you play with a controller (`[Controller] OnScreenKeyboard`)
 
 **Graphics**
 - Maximum model detail at all distances (terrain, vegetation, objects, villagers)
@@ -144,6 +145,8 @@ Download the latest release from this repository's Releases page. There are two 
 - It asks for administrator rights only when Windows refuses a write, for example in `C:\Program Files (x86)`.
 - The installer is not signed, so Windows SmartScreen may warn you about it. Choose More info > Run anyway.
 
+**On Linux and Steam Deck** (`FromDust.CommunityPatch-<version>-x86_64.AppImage`): make it executable (right-click > Properties > Permissions, or `chmod +x`) and open it, in Desktop Mode on a Steam Deck. It finds From Dust in Steam (also the Flatpak and Snap Steam) and in Ubisoft Connect under Wine, Lutris, Heroic or Bottles, or you choose the folder. It installs the same files as the Windows installer, keeps your ini, and can set the 4 GB flag in the same way. Without a desktop it works from a terminal: `--detect`, `--install <folder>`, `--uninstall <folder>`. The game needs no launch options: Proton loads the patch's `dinput8.dll` by itself. The Windows installer also works under Proton or Wine, and the zip works everywhere.
+
 **By hand** (`FromDust.CommunityPatch-<version>.zip`): extract it, open the `Game files` folder and drag everything in it into the game folder, next to `From_Dust.exe`. `HOW TO INSTALL.txt` in the zip explains each step.
 
 The controller works as soon as the patch is installed: the controls switch to the gamepad when you use it, and back to keyboard and mouse when you use those (`[Controller] AutoSwitch`).
@@ -156,10 +159,11 @@ To uninstall, run the installer and choose Uninstall. To do it by hand, delete `
 |---|---|
 | Ubisoft Connect | Supported |
 | Steam | Supported |
+| Linux, Steam Deck (Proton) | Supported |
 
 The Steam version has the gameplay DLL of September 2011, from before the mouse camera update of February 2012. The patch gives it the same mouse camera. `RecenterWhileRotating` and `FollowPointerOffField` do not apply there, and `ScreenSpaceCursor=0` or `EdgePushBack=1` keeps its original camera.
 
-Tested on Windows 10, with both gameplay DLLs. `From_Dust.exe` SHA-1: `8b9288f81c084853a77b4993a9fd8a968a3198fc` (Ubisoft Connect). The Steam one, `7d279a03701649db0a25f2714d60fa7cc352b0d4`, is the same program with a different signature.
+Tested on Windows 10 and 11, with both gameplay DLLs, and on Linux (Bazzite on a ROG Ally, Proton Experimental). `From_Dust.exe` SHA-1: `8b9288f81c084853a77b4993a9fd8a968a3198fc` (Ubisoft Connect). The Steam one, `7d279a03701649db0a25f2714d60fa7cc352b0d4`, is the same program with a different signature.
 
 ## Reporting issues
 
@@ -177,6 +181,9 @@ Requires Visual Studio 2022 with the C++ tools, or the LLVM MinGW toolchain (`bu
 | `release.bat` | Packs `dist/FromDust.CommunityPatch.zip` |
 | `build-installer.sh` | Builds the installer and the zip into `build/release/` (after `build-clang.sh`; `HUD_BIN` is the HUD button atlas from `tools/prompts/gen_hud.py`) |
 | `tools/installer/make_icon.py` | Draws `installer/installer.ico` (Python, Pillow) |
+| `tools/installer/make_zip.py` | Packs the manual-install zip (used by `build-installer.sh`) |
+| `installer/linux/build-appimage.sh` | Builds the Linux AppImage, on Linux (g++, mksquashfs; `PAYLOAD` is `build/payload` from `build-installer.sh`, `RUNTIME` the AppImage type 2 runtime) |
+| `tools/installer/bake_font.py` | Bakes `installer/linux/font.bin`, the Linux installer's text, from Noto Sans (Python, Pillow) |
 | `shaders/build.py` | Compiles the water shaders (Windows SDK, Python) |
 | `tools/watertest.bat` | Compares the water shaders with the originals |
 | `tools/hang.py` | Analyzes a hang dump |
@@ -187,7 +194,7 @@ Requires Visual Studio 2022 with the C++ tools, or the LLVM MinGW toolchain (`bu
 
 ## License
 
-[MIT](LICENSE). Third-party parts (AMD FSR 1 and NVIDIA Image Scaling, MIT; Real-ESRGAN, BSD 3-Clause): [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), shipped as `FromDust.CommunityPatch.third-party.txt`.
+[MIT](LICENSE). Third-party parts (AMD FSR 1 and NVIDIA Image Scaling, MIT; Real-ESRGAN, BSD 3-Clause; in the Linux installer, Noto Sans, SIL Open Font License 1.1, and the AppImage runtime, MIT): [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), shipped as `FromDust.CommunityPatch.third-party.txt`.
 
 ## Credits
 
@@ -199,4 +206,5 @@ Not affiliated with Ubisoft. From Dust is a trademark of Ubisoft Entertainment.
 
 - The game reads one XInput controller. The patch gives it whichever controller (XInput or PlayStation) was used last; with Steam Input on, Steam's virtual controller is just another XInput controller.
 - The game's tooltips and subtitles are Flash movies that contain Xbox 360 and PlayStation 3 button art. Xbox prompts use the Xbox 360 art (the same A/B/X/Y and LB/RB/LT/RT labels as the Xbox Series controllers); PlayStation prompts use the PlayStation art (✕ ○ □ △, L1/R1/L2/R2). That art comes from the HUD's texture atlas (`SandBox_HUD_*_0_NOMIP`); its Xbox 360 and PlayStation 3 buttons are redrawn as Xbox Series and PlayStation 5 ones from `FromDust.CommunityPatch.prompts-hud.bin` as the game loads it. The engine's own button font is replaced with Xbox Series or PlayStation 5 artwork from `FromDust.CommunityPatch.prompts-xbox.dds` and `-playstation.dds`. The same file redraws the controller picture on the Control settings screen (Help & Options → Control settings → Gamepad): an Xbox Series controller for Xbox prompts, a DualSense for PlayStation prompts. The game always showed its Xbox 360 picture there, because it reports every XInput controller as an Xbox one; with PlayStation prompts the patch asks for the PlayStation picture instead, and fixes the game's bug that left that page's triggers labelled "L2" and "R2" instead of "Absorb matter" and "Release matter".
+- The on-screen keyboard: the profile name box is a Flash movie of its own. As it loads, the patch adds a few lines to it that tell the patch when the box is shown and hidden. The keyboard is drawn by the patch over the game. Its letters reach the box as the window's typed characters; Delete and Done reach it as Backspace and Enter through the game's own keyboard input. Hidden with B, it leaves a small "Y: on-screen keyboard" hint. A real keyboard key closes it.
 - Above 2880 pixels the game's Flash player fell back to the movies' authored size, which is why the UI was tiny at 4K. `UnclampStage` removes that limit.

@@ -637,3 +637,71 @@ int FixPadLabels(const uint8_t* in, size_t n, uint8_t** out, size_t* outLen) {
     *outLen = n;
     return 1;
 }
+
+// Text boxes (newProfileDialog.feu: "Enter profile name", a fire TextInput named textEditBox) give the
+// patch no sign that they are shown: the on-screen keyboard (settings.cpp) needs one. The dialog is a
+// sub-menu: the menu manager calls its onActivate when it is shown and onDeactivate when it is hidden.
+// The patch adds, after the root script, a DoAction that sends PCUIEvents id 7701 ("a text box is
+// shown") now and from onActivate, and 7702 ("hidden") from onDeactivate, wrapped around the movie's
+// own. The game ignores ids above 999 it does not know; menu.cpp takes these before it sees them.
+extern const char* const kTextShown;
+const char* const kTextShown = "7701";
+extern const char* const kTextHidden;
+const char* const kTextHidden = "7702";
+
+static void SendId(Asm& a, const char* id) {          // fscommand2("Send", id, ""): one value, as the game's own
+    a.push("");
+    a.pushInt(atoi(id));
+    a.push("Send");
+    a.pushInt(3);
+    a.op(0x2d);
+    a.op(0x17);
+}
+
+int PatchTextDialog(const uint8_t* in, size_t n, uint8_t** out, size_t* outLen) {
+    *out = nullptr;
+    *outLen = 0;
+    if (n < 21 || !((in[0] == 'U' && in[1] == 'E' && in[2] == 'F') || (in[0] == 'F' && in[1] == 'W' && in[2] == 'S'))) return 0;
+    uint32_t declared; memcpy(&declared, in + 4, 4);
+    if (declared > n) return 0;
+    n = declared;
+    if (!Contains(in, n, "textEditBox") || !Contains(in, n, "TEXT_ACCEPT") || Contains(in, n, "fdcpDeactivate")) return 0;
+    BitR r{ in + 8, 0 };
+    int nb = r.u(5);
+    size_t at = 8 + (5 + 4 * nb + 7) / 8 + 4;
+    Buf o;
+    o.put(in, at);
+    bool added = false;
+    TagRef t;
+    while (NextTag(in, n, at, t)) {
+        o.put(t.raw, t.rawLen);
+        if (t.code == 12 && !added && Contains(t.body, t.len, "textEditBox")) {
+            Asm s, shown, hidden;
+            SendId(s, kTextShown);
+            SendId(shown, kTextShown);
+            DefFunction(s, "onActivate", shown);
+            s.push("fdcpDeactivate");                 // fdcpDeactivate = onDeactivate
+            s.getVar("onDeactivate");
+            s.op(0x1d);
+            SendId(hidden, kTextHidden);              // function onDeactivate() { ...; return fdcpDeactivate(); }
+            hidden.pushInt(0);
+            hidden.push("fdcpDeactivate");
+            hidden.op(0x3d);
+            hidden.op(0x3e);
+            DefFunction(s, "onDeactivate", hidden);
+            s.op(0);
+            Buf body;
+            body.buf(s.b);
+            Tag(o, 12, body);
+            added = true;
+        }
+        if (t.code == 0) break;
+    }
+    if (!added || at != n) return 0;
+    uint32_t total = (uint32_t)o.n;
+    memcpy(o.p + 4, &total, 4);
+    *out = o.p;
+    *outLen = o.n;
+    o.p = nullptr;
+    return 1;
+}

@@ -8,6 +8,7 @@
 //   kbm <0|1>                                set the control scheme
 // The game runs in the background without disturbing the desktop: its window stays hidden, it does
 // not pause without the focus, does not clip the Windows pointer, and no input is sent to Windows.
+// With FD_TEST_VISIBLE set the window is left as it is (a screen of its own, such as gamescope).
 #include "common.h"
 #include <math.h>
 #include <d3d9.h>
@@ -95,6 +96,10 @@ static void Run(char* line) {
     for (char* s = strtok(line, " \t\r\n"); s && n < 10; s = strtok(nullptr, " \t\r\n")) a[n++] = s;
     if (!n) return;
     Log("[test] %s %s %s %s", a[0], a[1] ? a[1] : "", a[2] ? a[2] : "", a[3] ? a[3] : "");
+    if (!_stricmp(a[0], "chars") && a[1]) {             // typed text, as the window gets it
+        for (const char* c = a[1]; *c; c++) PostMessageA(At<HWND>(0x921500), WM_CHAR, (WPARAM)(uint8_t)*c, 1);
+        return;
+    }
     if (!_stricmp(a[0], "pad")) {
         if (a[1] && !_stricmp(a[1], "off")) { g_fakeOn = false; return; }
         g_fake.wButtons = (WORD)strtoul(a[1] ? a[1] : "0", nullptr, 16);
@@ -367,6 +372,9 @@ void TestInit() {
     if (!g_test) return;
     Log("[test] harness on, commands from %s\\cmd.txt", g_testDir);
     HMODULE exe = GetModuleHandleA(nullptr);
+    // FD_TEST_VISIBLE: the game's window as usual, for a screen of its own (gamescope on Linux), where a
+    // hidden window stops it.
+    if (GetEnvironmentVariableA("FD_TEST_VISIBLE", nullptr, 0)) { Log("[test] window left visible"); return; }
     oCreate = (CreateT)HookIAT(exe, "USER32.dll", "CreateWindowExA", (void*)hCreate);
     oShow = (ShowT)HookIAT(exe, "USER32.dll", "ShowWindow", (void*)hShow);
     HookIAT(exe, "USER32.dll", "ClipCursor", (void*)hClip);

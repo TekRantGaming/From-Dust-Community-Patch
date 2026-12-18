@@ -122,6 +122,7 @@ void PadInit();
 void PadFrame(bool foreground);
 void PadMouseCounts(int dx, int dy);
 const struct _XINPUT_GAMEPAD* PadLast();                          // the controller in use, or null
+int PadLastUsed();                                                // 1 the controller was used last, 0 the keyboard or mouse, -1 neither yet
 // prompts.cpp: Xbox Series / PlayStation button prompts
 void PromptsInit();
 void PromptsDustLoaded();
@@ -172,6 +173,9 @@ void ProjectsArtUnlock();
 bool ProjectsArt(int i, const uint32_t** px, int* w, int* h);     // premultiplied BGRA, under ProjectsArtLock
 void ProjectsOpenUrl(const char* url);
 bool SettingsActive();                                            // the page is shown
+bool SettingsDrawn();                                             // the page or the keyboard hint is shown
+void SettingsTextBox(bool shown);                                 // a text box is shown or hidden (menu.cpp)
+bool SettingsKeyboardOn();                                        // [Controller] OnScreenKeyboard
 bool SettingsBlocking();                                          // the game gets no input
 void SettingsFrame();                                             // main thread, every frame
 void SettingsPresent(struct IDirect3DDevice9* dev);

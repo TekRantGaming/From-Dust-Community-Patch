@@ -501,6 +501,7 @@ void PadSetPrompts(int style) {
 int PadPromptStyle() { return g_style < 0 ? PROMPTS_XBOX : g_style; }
 
 const XINPUT_GAMEPAD* PadLast() { return g_active != SRC_NONE ? &g_last : nullptr; }
+int PadLastUsed() { return !g_padUsed && !g_kbmUsed ? -1 : (int)(g_padUsed - g_kbmUsed) > 0 ? 1 : 0; }
 void PadMouseCounts(int dx, int dy) { InterlockedExchangeAdd(&g_mouseCounts, labs(dx) + labs(dy)); }
 
 // Every frame, from the message pump.
@@ -509,7 +510,6 @@ void PadFrame(bool fg) {
         UpdatePrompts();
         CheckList();
     }
-    if (!cfgPad.autoSwitch) return;
     // The test harness runs the game in the background: the keyboard and mouse are someone else's.
     if (TestActive()) fg = Foreground() ? false : true;
     bool kbm = fg && (TestActive() ? TestKbmUsed() : KeyboardOrMouseUsed());
@@ -517,6 +517,7 @@ void PadFrame(bool fg) {
     DWORD now = GetTickCount();
     if (pad) g_padUsed = now;
     if (kbm) g_kbmUsed = now;
+    if (!cfgPad.autoSwitch) return;
     auto ctl = Controls();
     if (!ctl || !fg) return;
     int mode = At<uint8_t>(ctl + 0x10) != 0;

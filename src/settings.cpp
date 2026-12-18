@@ -7,6 +7,13 @@
 // neutral controller, no keys and no mouse buttons, so the menu underneath does not move.
 // Apply writes FromDust.CommunityPatch.ini; a few settings also apply at once, the others when the game
 // next starts (the line in focus says which).
+//
+// The same overlay draws the on-screen keyboard (page 2): where the game asks for text ("Enter profile
+// name") it has no way to type with a controller. menu.cpp tells when a text box is shown or hidden.
+// While the controller is in use the keyboard opens at the bottom of the screen, under the game's own
+// text box; letters reach the game as the window's WM_CHAR, as typed ones do, and Delete and Done as
+// Backspace and Enter on the game's DirectInput keyboard, where its text box reads them. A key on the
+// real keyboard closes it; B hides it and Y brings it back.
 #include "common.h"
 #include <d3d9.h>
 #include <xinput.h>
@@ -132,6 +139,7 @@ static const Item kItems[] = {
     { 4, K_BOOL, "Controller", "Vibration", "Vibration", "Controller vibration, also for PlayStation controllers read directly.", "1", nullptr, 0, 0, 0, 0, nullptr, nullptr, ApplyVibration },
     { 4, K_BOOL, "Controller", "AutoSwitch", "Switch controls automatically", "Switch between controller and keyboard and mouse controls as soon as you use one or the other.", "1", BOOL_ },
     { 4, K_LIST, "Controller", "ButtonPrompts", "Button prompts", "Automatic shows PlayStation prompts for a PlayStation controller, otherwise Xbox.", "auto", kPrompts, 4, 0, 0, 0, nullptr, nullptr, ApplyPrompts },
+    { 4, K_BOOL, "Controller", "OnScreenKeyboard", "On-screen keyboard", "A keyboard on the screen for the controller where the game asks for text, such as a profile name.", "1", BOOL_ },
     { 4, K_BOOL, "Controller", "PromptArtwork", "New button artwork", "Xbox Series or PlayStation 5 pictures in place of the game's Xbox 360 buttons.", "1", BOOL_ },
 
     { 5, K_BOOL, "Mouse", "NormalCursor", "Normal mouse pointer", "An ordinary pointer instead of the worm. Matter you carry is still shown.", "1", BOOL_ },
@@ -188,7 +196,7 @@ enum { B_BACK, B_DEFAULTS, B_APPLY };
 enum { VISIBLE = 13 };                              // rows in the panel
 
 bool g_enabled, g_open, g_release;
-int g_page;                                         // 0 Community Patch Settings, 1 More from TRG Studios
+int g_page;                                         // 0 Community Patch Settings, 1 More from TRG Studios, 2 keyboard
 int g_pfocus, g_pcol;                               // the projects page: 0 featured, 1.. grid, then banner and Back; the grid column                  // release: blocking until everything is let go
 DWORD g_closedAt;
 char g_cur[ITEMS][VAL], g_saved[ITEMS][VAL];
@@ -211,7 +219,8 @@ struct View {
     Row rows[VISIBLE];
     bool confirm, padHints;
     int confirmSel, prompts;
-    int page, pfocus;
+    int page, pfocus;                               // page 2 the keyboard (pfocus its key), 3 its hint
+    int shift;                                      // the keyboard: 0, 1 the next letter, 2 all
     LONG artVersion;
     char help[600], note[120];
 };
@@ -395,8 +404,10 @@ void PublishProjects() {
     PublishView(v);
 }
 
+void PublishKeyboard();
 void Publish() {
     if (g_page == 1) { PublishProjects(); return; }
+    if (g_page == 2) { PublishKeyboard(); return; }
     View v = {};
     int idx[ITEMS], n = TabItems(g_tab, idx);
     v.tab = g_tab; v.area = g_area; v.row = g_row; v.btn = g_btn; v.scroll = g_scroll; v.total = n;
@@ -558,9 +569,135 @@ void ProjDo(Cmd c) {
     g_pfocus = f;
 }
 
+// ---- the on-screen keyboard ---------------------------------------------------------------------
+// 40 character keys in four rows of ten, then Shift, Space, Delete and Done, two, four, two and two
+// keys wide.
+enum { KB_CHARS = 40, KB_SHIFT = 40, KB_SPACE, KB_DELETE, KB_DONE, KB_KEYS };
+const char* const kKbLo[4] = { "1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.-" };
+const char* const kKbHi[4] = { "!@#$%&*()?", "QWERTYUIOP", "ASDFGHJKL\"", "ZXCVBNM;:_" };
+const LPARAM kInjected = 0x0fdc0001;               // our WM_CHAR, let through to the game
+enum { DIK_BACKSPACE = 0x0e, DIK_ENTER = 0x1c };
+
+bool g_kbOn;                                        // [Controller] OnScreenKeyboard
+volatile LONG g_boxEvent;                           // from the movies: 1 shown, 2 hidden
+bool g_box;                                         // a text box is shown
+bool g_kbDismissed;                                 // hidden by the player while this box is shown
+bool g_hint;                                        // "Y: on-screen keyboard", while it is hidden
+WORD g_hintPrev;
+int g_kfocus, g_kcol, g_kshift;
+bool g_kfresh = true;                               // the next opening starts over
+
+void KbRowCol(int k, int* row, int* col, int* span) {
+    if (k < KB_CHARS) { *row = k / 10; *col = k % 10; *span = 1; return; }
+    static const int c[] = { 0, 2, 6, 8 }, w[] = { 2, 4, 2, 2 };
+    *row = 4; *col = c[k - KB_SHIFT]; *span = w[k - KB_SHIFT];
+}
+int KbAt(int row, int col) {
+    if (row < 4) return row * 10 + col;
+    return col < 2 ? KB_SHIFT : col < 6 ? KB_SPACE : col < 8 ? KB_DELETE : KB_DONE;
+}
+char KbChar(int k, int shift) { return (shift ? kKbHi : kKbLo)[k / 10][k % 10]; }
+
+// Backspace and Enter for the game's DirectInput keyboard: pressed for 70 ms, then let go for 70 ms.
+// The main thread queues them; the thread that reads the keyboard plays them.
+BYTE g_taps[16];
+volatile LONG g_tapHead, g_tapTail;
+BYTE g_tapKey;
+int g_tapStage;                                     // 0 none, 1 down, 2 up
+DWORD g_tapAt;
+bool g_tapDownEvent, g_tapUpEvent;                  // for buffered reads
+void* g_kbdDev;                                     // the game's keyboard device
+bool g_tapLogged;
+
+void Tap(BYTE dik) {
+    if (g_tapHead - g_tapTail >= 16) return;
+    g_taps[g_tapHead & 15] = dik;
+    InterlockedIncrement(&g_tapHead);
+}
+void TapStep() {
+    DWORD now = GetTickCount();
+    if (g_tapStage == 0 && g_tapTail != g_tapHead) {
+        g_tapKey = g_taps[g_tapTail & 15];
+        InterlockedIncrement(&g_tapTail);
+        g_tapStage = 1;
+        g_tapAt = now;
+        g_tapDownEvent = true;
+    } else if (g_tapStage == 1 && now - g_tapAt >= 70) {
+        g_tapStage = 2;
+        g_tapAt = now;
+        g_tapUpEvent = true;
+    } else if (g_tapStage == 2 && now - g_tapAt >= 70) g_tapStage = 0;
+}
+
+void SendChar(char ch) {
+    HWND w = At<HWND>(0x921500);
+    if (w) PostMessageA(w, WM_CHAR, (BYTE)ch, kInjected);
+}
+
+void KbClose(bool release, const char* why) {
+    g_open = false;
+    g_release = release;
+    g_closedAt = GetTickCount();
+    g_kbDismissed = true;
+    Log("[keyboard] closed (%s)", why);
+}
+
+void KbPress(int k) {
+    if (k < KB_CHARS) {
+        SendChar(KbChar(k, g_kshift));
+        if (g_kshift == 1) g_kshift = 0;
+    } else if (k == KB_SHIFT) g_kshift = (g_kshift + 1) % 3;
+    else if (k == KB_SPACE) SendChar(' ');
+    else if (k == KB_DELETE) Tap(DIK_BACKSPACE);
+    else if (k == KB_DONE) {
+        Tap(DIK_ENTER);
+        KbClose(true, "done");
+    }
+}
+
+void KbDo(Cmd c) {
+    int row, col, span;
+    KbRowCol(g_kfocus, &row, &col, &span);
+    if (g_kfocus < KB_CHARS) g_kcol = col;
+    else if (g_kcol < col || g_kcol >= col + span) g_kcol = col;
+    switch (c) {
+    case C_UP: g_kfocus = KbAt((row + 4) % 5, g_kcol); break;
+    case C_DOWN: g_kfocus = KbAt((row + 1) % 5, g_kcol); break;
+    case C_LEFT:
+    case C_RIGHT: {
+        int d = c == C_LEFT ? -1 : 1;
+        int next = row < 4 ? KbAt(row, (col + d + 10) % 10) : KbAt(4, d < 0 ? (col + 10 - 1) % 10 : (col + span) % 10);
+        g_kfocus = next;
+        KbRowCol(next, &row, &col, &span);
+        g_kcol = col;
+        break;
+    }
+    case C_OK: KbPress(g_kfocus); break;
+    case C_BACK: KbClose(true, "hidden"); break;
+    default: break;
+    }
+}
+
+void PublishKeyboard() {
+    View v = {};
+    v.page = 2;
+    v.pfocus = g_kfocus;
+    v.shift = g_kshift;
+    v.padHints = g_padHints;
+    v.prompts = PadPromptStyle();
+    PublishView(v);
+}
+void PublishHint() {
+    View v = {};
+    v.page = 3;
+    v.prompts = PadPromptStyle();
+    PublishView(v);
+}
+
 void Do(Cmd c) {
     if (c == C_NONE) return;
     if (g_page == 1) { ProjDo(c); return; }
+    if (g_page == 2) { KbDo(c); return; }
     int idx[ITEMS], n = TabItems(g_tab, idx);
     if (g_capture >= 0) {                                // waiting for a key: B cancels, nothing else
         if (c == C_BACK) g_capture = -1;
@@ -644,6 +781,16 @@ RectF PTilePic(const Layout& l, int i) {
 RectF PTile(const Layout& l, int i) { RectF r = PTilePic(l, i); r.y1 += 80 * l.s; return r; }
 RectF PBannerRect(const Layout& l) { return { l.X(-720), l.Y(832), l.X(720), l.Y(914) }; }
 RectF ConfirmButton(const Layout& l, int k) { float x = k == 0 ? -250 : 30; return { l.X(x), l.Y(588), l.X(x + 220), l.Y(640) }; }
+// the keyboard: at the bottom of the screen, under the game's text box
+Layout KbLayout(int w, int h) { Layout l; l.init(w, h); l.oy = h - 1080 * l.s; return l; }
+const float kKbTop = 664, kKbPitch = 74, kKbKeyH = 64, kKbColW = 108;
+RectF KbPanel(const Layout& l) { return { l.X(-580), l.Y(640), l.X(580), l.Y(1068) }; }
+RectF KbRect(const Layout& l, int k) {
+    int row, col, span;
+    KbRowCol(k, &row, &col, &span);
+    float x = -540 + col * kKbColW, y = kKbTop + row * kKbPitch;
+    return { l.X(x), l.Y(y), l.X(x + span * kKbColW - 10), l.Y(y + kKbKeyH) };
+}
 
 // ---- input -------------------------------------------------------------------------------------------
 struct Repeat {
@@ -659,6 +806,7 @@ struct Repeat {
     }
 };
 Repeat g_rep[4];                                        // up, down, left, right on the controller
+Repeat g_repX;                                          // the keyboard's X: delete, repeating
 WORD g_padPrev;
 bool g_mousePrev, g_haveMouse;
 POINT g_mouseLast;
@@ -682,6 +830,7 @@ void HandleMouse() {
     float x = p.x * (float)bw / rc.right, y = p.y * (float)bh / rc.bottom;
     Layout l;
     l.init(bw, bh);
+    if (g_page == 2) l = KbLayout(bw, bh);
     bool moved = !g_haveMouse || p.x != g_mouseLast.x || p.y != g_mouseLast.y;
     bool click = down && !g_mousePrev;
     g_mouseLast = p;
@@ -689,6 +838,16 @@ void HandleMouse() {
     g_mousePrev = down;
     if (!moved && !click) return;
     if (click) g_padHints = false;
+    if (g_page == 2) {                                  // the keyboard; a click elsewhere hides it
+        for (int k = 0; k < KB_KEYS; k++)
+            if (KbRect(l, k).in(x, y)) {
+                g_kfocus = k;
+                if (click) KbPress(k);
+                return;
+            }
+        if (click && !KbPanel(l).in(x, y)) KbClose(true, "clicked outside");
+        return;
+    }
     if (g_page == 1) {
         int n = ProjCount(), hit = -1;
         if (PFeatured(l).in(x, y)) hit = 0;
@@ -750,6 +909,19 @@ void HandlePad() {
     bool lf = (b & XINPUT_GAMEPAD_DPAD_LEFT) || p.sThumbLX < -16000, rt = (b & XINPUT_GAMEPAD_DPAD_RIGHT) || p.sThumbLX > 16000;
     bool any = press || up || dn || lf || rt;
     if (any) g_padHints = true;
+    if (g_page == 2) {                                  // A type, X delete, Y space, LB shift, Menu done, B hide
+        if (g_rep[0].step(up)) Do(C_UP);
+        if (g_rep[1].step(dn)) Do(C_DOWN);
+        if (g_rep[2].step(lf)) Do(C_LEFT);
+        if (g_rep[3].step(rt)) Do(C_RIGHT);
+        if (press & XINPUT_GAMEPAD_A) Do(C_OK);
+        if (g_open && g_repX.step((b & XINPUT_GAMEPAD_X) != 0)) KbPress(KB_DELETE);
+        if (g_open && (press & XINPUT_GAMEPAD_Y)) KbPress(KB_SPACE);
+        if (g_open && (press & XINPUT_GAMEPAD_LEFT_SHOULDER)) KbPress(KB_SHIFT);
+        if (g_open && (press & XINPUT_GAMEPAD_START)) KbPress(KB_DONE);
+        if (g_open && (press & (XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_BACK))) Do(C_BACK);
+        return;
+    }
     if (g_rep[0].step(up)) Do(C_UP);
     if (g_rep[1].step(dn)) Do(C_DOWN);
     if (g_rep[2].step(lf)) Do(C_LEFT);
@@ -810,14 +982,59 @@ typedef HRESULT(WINAPI* DIStateT)(void*, DWORD, void*);
 typedef HRESULT(WINAPI* DIDataT)(void*, DWORD, void*, DWORD*, DWORD);
 DIStateT oDIState;
 DIDataT oDIData;
+// While the keyboard is shown the game keeps the real keyboard (a key closes ours); Backspace and Enter
+// from ours are added to what it reads.
+bool KbShown() { return g_open && g_page == 2; }
 HRESULT WINAPI hDIState(void* self, DWORD cb, void* data) {
     HRESULT r = oDIState(self, cb, data);
-    if (SUCCEEDED(r) && data && SettingsBlocking()) memset(data, 0, cb);
+    if (SUCCEEDED(r) && data) {
+        bool kb = g_kbdDev ? self == g_kbdDev : cb == 256;
+        if (SettingsBlocking() && !(kb && KbShown())) memset(data, 0, cb);
+        if (kb && cb >= 256) {
+            TapStep();
+            if (g_tapStage == 1) {
+                ((BYTE*)data)[g_tapKey] = 0x80;
+                if (!g_tapLogged) { g_tapLogged = true; Log("[keyboard] keys reach the game through its keyboard state"); }
+            }
+        }
+    }
     return r;
 }
 HRESULT WINAPI hDIData(void* self, DWORD cbObj, void* buf, DWORD* inOut, DWORD flags) {
+    DWORD room = inOut ? *inOut : 0;
     HRESULT r = oDIData(self, cbObj, buf, inOut, flags);
-    if (SUCCEEDED(r) && inOut && SettingsBlocking()) *inOut = 0;
+    if (SUCCEEDED(r) && inOut) {
+        bool kb = g_kbdDev && self == g_kbdDev;
+        if (SettingsBlocking() && !(kb && KbShown())) *inOut = 0;
+        if (kb && buf && !(flags & 1) && cbObj >= 16) {          // not DIGDD_PEEK
+            TapStep();
+            static DWORD seq = 0x40000000;
+            for (int e = 0; e < 2; e++) {
+                bool& pending = e == 0 ? g_tapDownEvent : g_tapUpEvent;
+                if (!pending || *inOut >= room) continue;
+                pending = false;
+                DWORD* o = (DWORD*)((uint8_t*)buf + (size_t)*inOut * cbObj);
+                memset(o, 0, cbObj);
+                o[0] = g_tapKey;
+                o[1] = e == 0 ? 0x80 : 0;
+                o[2] = GetTickCount();
+                o[3] = seq++;
+                (*inOut)++;
+                if (!g_tapLogged) { g_tapLogged = true; Log("[keyboard] keys reach the game through its keyboard buffer"); }
+            }
+        }
+    }
+    return r;
+}
+typedef HRESULT(WINAPI* CreateDevT)(void*, REFGUID, void**, void*);
+CreateDevT oCreateDev;
+const GUID kSysKeyboard = { 0x6F1D2B61, 0xD5A0, 0x11CF, { 0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00 } };
+HRESULT WINAPI hCreateDev(void* di, REFGUID g, void** dev, void* outer) {
+    HRESULT r = oCreateDev(di, g, dev, outer);
+    if (SUCCEEDED(r) && dev && *dev && !memcmp(&g, &kSysKeyboard, sizeof g)) {
+        g_kbdDev = *dev;
+        Log("[keyboard] the game's keyboard device");
+    }
     return r;
 }
 
@@ -920,6 +1137,8 @@ wchar_t g_face[32] = L"Segoe UI";
 bool g_bahnschrift;
 int CALLBACK FontFound(const LOGFONTW*, const TEXTMETRICW*, DWORD, LPARAM p) { *(bool*)p = true; return 0; }
 void ChooseFont() {
+    // Under Wine (Linux, Proton) the Windows faces are drawn with a serif stand-in; its Arial is a sans.
+    if (GetProcAddress(GetModuleHandleA("ntdll.dll"), "wine_get_version")) { wcscpy(g_face, L"Arial"); return; }
     HDC dc = GetDC(nullptr);
     LOGFONTW lf = {};
     lf.lfCharSet = DEFAULT_CHARSET;
@@ -947,7 +1166,7 @@ void Text(Canvas& cv, const char* s, float x, float y, float size, int weight, u
     RECT rc = { 0, 0, wrap > 0 ? (LONG)wrap : 8192, 0 };
     UINT fmt = DT_NOPREFIX | (wrap > 0 ? DT_WORDBREAK : DT_SINGLELINE) | (align == 1 ? DT_CENTER : align == 2 ? DT_RIGHT : DT_LEFT);
     DrawTextW(dc, ws, n, &rc, fmt | DT_CALCRECT);
-    int tw = rc.right + 4, th = rc.bottom + 2;
+    int tw = rc.right + 4 + (int)(size * 0.3f), th = rc.bottom + 2;   // room for overhangs the measure leaves out
     if (wrap > 0) tw = (int)wrap + 4;
     BITMAPINFO bi = {};
     bi.bmiHeader.biSize = sizeof bi.bmiHeader;
@@ -1069,8 +1288,49 @@ void RenderProjects(const View& v, Canvas& cv) {
     Text(cv, hint, l.X(0), l.Y(1050), 20 * s, FW_NORMAL, dim, 1);
 }
 
+// The keyboard, over the game: nothing else of the screen is covered.
+void RenderKeyboard(const View& v, Canvas& cv) {
+    Layout l = KbLayout(cv.w, cv.h);
+    const float s = l.s;
+    const uint32_t white = Canvas::Pm(255, 255, 255, 1), grey = Canvas::Pm(205, 205, 205, 1), dim = Canvas::Pm(150, 150, 150, 1);
+    const uint32_t gold = Canvas::Pm(255, 214, 140, 1);
+    cv.Fill(0);
+    cv.RoundRect(KbPanel(l), 26 * s, Canvas::Pm(6, 8, 12, 0.9f));
+    static const char* const labels[] = { "Shift", "Space", "Delete", "Done" };
+    for (int k = 0; k < KB_KEYS; k++) {
+        RectF r = KbRect(l, k);
+        bool focus = k == v.pfocus, special = k >= KB_CHARS;
+        if (focus) cv.RoundRect({ r.x0 - 4 * s, r.y0 - 4 * s, r.x1 + 4 * s, r.y1 + 4 * s }, 16 * s, gold);
+        uint32_t bg = focus ? Canvas::Pm(64, 64, 68, 1) : special ? Canvas::Pm(30, 32, 36, 0.98f) : Canvas::Pm(44, 46, 52, 0.98f);
+        if (k == KB_SHIFT && v.shift) bg = focus ? Canvas::Pm(110, 92, 52, 1) : Canvas::Pm(90, 74, 40, 1);
+        if (k == KB_DONE && !focus) bg = Canvas::Pm(70, 58, 30, 0.98f);
+        cv.RoundRect(r, 12 * s, bg);
+        char ch[2] = { k < KB_CHARS ? KbChar(k, v.shift) : 0, 0 };
+        const char* label = k < KB_CHARS ? ch : k == KB_SHIFT && v.shift == 2 ? "Caps" : labels[k - KB_CHARS];
+        Text(cv, label, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, (special ? 26 : 32) * s, special ? FW_SEMIBOLD : FW_NORMAL, focus ? white : grey, 1);
+    }
+    const char* hint;
+    if (!v.padHints) hint = "Click a key to type it      Done: finish      a key on your keyboard: type with it instead";
+    else if (v.prompts == PROMPTS_PLAYSTATION) hint = "Cross: type      Square: delete      Triangle: space      L1: shift      Options: done      Circle: hide";
+    else if (v.prompts == PROMPTS_XBOX360) hint = "A: type      X: delete      Y: space      LB: shift      Start: done      B: hide";
+    else hint = "A: type      X: delete      Y: space      LB: shift      Menu: done      B: hide";
+    Text(cv, hint, l.X(0), l.Y(1044), 19 * s, FW_NORMAL, dim, 1);
+}
+
+// While the keyboard is hidden and the text box shown: how to bring it back.
+void RenderHint(const View& v, Canvas& cv) {
+    Layout l = KbLayout(cv.w, cv.h);
+    const float s = l.s;
+    cv.Fill(0);
+    const char* text = v.prompts == PROMPTS_PLAYSTATION ? "Triangle: on-screen keyboard" : "Y: on-screen keyboard";
+    cv.RoundRect({ l.X(-190), l.Y(1004), l.X(190), l.Y(1052) }, 24 * s, Canvas::Pm(6, 8, 12, 0.85f));
+    Text(cv, text, l.X(0), l.Y(1028), 22 * s, FW_SEMIBOLD, Canvas::Pm(235, 235, 235, 1), 1);
+}
+
 void Render(const View& v, Canvas& cv) {
     if (v.page == 1) { RenderProjects(v, cv); return; }
+    if (v.page == 2) { RenderKeyboard(v, cv); return; }
+    if (v.page == 3) { RenderHint(v, cv); return; }
     Layout l;
     l.init(cv.w, cv.h);
     const float s = l.s;
@@ -1255,7 +1515,8 @@ void Draw(IDirect3DDevice9* d) {
 // ---- interface -------------------------------------------------------------------------------------
 void SettingsInit() {
     InitializeCriticalSection(&g_cs);
-    g_enabled = IniInt("Interface", "SettingsMenu", 1) != 0 || IniInt("Interface", "MoreFromTrg", 1) != 0;
+    g_kbOn = SettingsKeyboardOn();
+    g_enabled = IniInt("Interface", "SettingsMenu", 1) != 0 || IniInt("Interface", "MoreFromTrg", 1) != 0 || g_kbOn;
     if (!g_enabled) return;
     ChooseFont();
     HMODULE exe = GetModuleHandleA(nullptr);
@@ -1279,6 +1540,11 @@ void SettingsHookInput(void* di) {
         void* h[2] = { (void*)hDIState, (void*)hDIData };
         bool ok = WriteMem((uintptr_t)&dvt[9], h, sizeof h);
         ((ULONG(WINAPI*)(void*))dvt[2])(dev);
+        if (g_kbOn) {                                    // which device is the game's keyboard
+            oCreateDev = (CreateDevT)vt[3];
+            void* c = (void*)hCreateDev;
+            if (!WriteMem((uintptr_t)&vt[3], &c, sizeof c)) oCreateDev = nullptr;
+        }
         Log("[settings] DirectInput devices %s", ok ? "hooked" : "not hooked");
     });
 }
@@ -1322,12 +1588,46 @@ void SettingsOpen() {
     OpenCommon();
 }
 
+static void KeyboardOpen(const char* why) {
+    if (!g_enabled || g_open) return;
+    g_page = 2;
+    if (g_kfresh) {                                      // a new text box: on q, a capital first
+        g_kfocus = 10;
+        g_kcol = 0;
+        g_kshift = 1;
+        g_kfresh = false;
+    }
+    g_repX.was = true;
+    g_repX.next = GetTickCount() + 100000;
+    OpenCommon();
+    g_padHints = true;
+    g_hint = false;
+    Publish();
+    Log("[keyboard] shown (%s)", why);
+}
+
+bool SettingsKeyboardOn() {
+    static int on = -1;
+    if (on < 0) on = IniInt("Controller", "OnScreenKeyboard", 1) != 0;
+    return on != 0;
+}
+void SettingsTextBox(bool shown) { InterlockedExchange(&g_boxEvent, shown ? 1 : 2); }
+bool SettingsDrawn() { return g_open || g_hint; }
 bool SettingsActive() { return g_open; }
 bool SettingsBlocking() { return g_open || g_release; }
 
 bool SettingsMessage(MSG* m) {
+    if (m->message == WM_CHAR && m->lParam == kInjected) return false;   // from the keyboard: for the game
     if (!g_open && !g_release) return false;
     UINT msg = m->message;
+    if (g_open && g_page == 2) {                         // the keyboard: the real one closes it and works
+        if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) {
+            KbClose(false, "a key was pressed");
+            return false;
+        }
+        if (msg >= WM_KEYFIRST && msg <= WM_KEYLAST) return false;
+        return msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST;
+    }
     auto add = [](int vk, bool repeat) { if (g_open && g_nKeys < 16) g_keys[g_nKeys++] = vk | (repeat ? 0x10000 : 0); };
     if (msg == WM_KEYDOWN) {
         add((int)m->wParam, (m->lParam & (1 << 30)) != 0);
@@ -1345,8 +1645,37 @@ bool SettingsMessage(MSG* m) {
     return false;
 }
 
+// The text box events, and the keyboard opening by itself while the controller is in use.
+static void KeyboardFrame() {
+    LONG ev = InterlockedExchange(&g_boxEvent, 0);
+    if (ev == 1) {
+        if (!g_box) Log("[keyboard] a text box is shown");
+        g_box = true;
+        g_kbDismissed = false;
+        g_kfresh = true;
+    } else if (ev == 2) {
+        if (g_box) Log("[keyboard] the text box is hidden");
+        g_box = false;
+        if (g_open && g_page == 2) KbClose(true, "text box hidden");
+    }
+    bool hint = false;
+    if (g_box && !g_open && !g_release) {
+        XINPUT_GAMEPAD p;
+        WORD b = PadPeek(&p) ? p.wButtons : 0, press = b & ~g_hintPrev;
+        g_hintPrev = b;
+        int last = PadLastUsed();
+        bool pad = last == 1 || (last < 0 && PadLast());
+        if (press & XINPUT_GAMEPAD_Y) KeyboardOpen("Y");
+        else if (pad && !g_kbDismissed) KeyboardOpen("controller in use");
+        else hint = pad || PadLast() != nullptr;
+    } else g_hintPrev = 0xffff;                          // a button held when the box appears is not a press
+    if (hint && !g_hint) PublishHint();
+    g_hint = hint;
+}
+
 void SettingsFrame() {
     if (!g_enabled) return;
+    if (g_kbOn) KeyboardFrame();
     if (!g_open) {
         if (g_release && (!AnythingHeld() || GetTickCount() - g_closedAt > 1500)) {
             g_release = false;
@@ -1379,7 +1708,7 @@ void SettingsFrame() {
 }
 
 void SettingsPresent(IDirect3DDevice9* dev) {
-    if (!g_open || g_broken) return;
+    if ((!g_open && !g_hint) || g_broken) return;
     auto cs = (CRITICAL_SECTION*)0x92b500;               // the engine's device lock
     if (!TryEnterCriticalSection(cs)) return;
     DWORD inner = Guard([&] { if (dev->TestCooperativeLevel() == D3D_OK) Draw(dev); });

@@ -50,6 +50,19 @@ For sharper textures, build them there under Textures. This uses your graphics c
 minutes.
 
 
+Linux and Steam Deck
+--------------------
+The AppImage (FromDust.CommunityPatch-...-x86_64.AppImage) does all of this for you; on a Steam Deck,
+use it in Desktop Mode. By hand, the steps are the same as above. The game's folder is usually:
+
+  ~/.local/share/Steam/steamapps/common/From Dust
+
+(In Steam: right-click From Dust, then Manage > Browse local files.) The game needs no launch options:
+Proton loads the patch's dinput8.dll by itself. The patch starts the game without Ubisoft Connect, so you
+never need to sign in. If Steam shows a Ubisoft Connect window the first time it sets the game up, you can
+close it.
+
+
 Optional: 4 GB of memory
 ------------------------
 The game is a 32-bit program and can use only 2 GB of memory. The upscaled textures fit better when it can

@@ -11,6 +11,11 @@
 
 int PatchMenuMovie(const uint8_t* in, size_t n, uint8_t** out, size_t* outLen, int which);
 int FixPadLabels(const uint8_t* in, size_t n, uint8_t** out, size_t* outLen);
+int PatchTextDialog(const uint8_t* in, size_t n, uint8_t** out, size_t* outLen);
+extern const char* const kTextShown;
+extern const char* const kTextHidden;
+void SettingsTextBox(bool shown);
+bool SettingsKeyboardOn();
 extern const char* const kPatchButton;
 extern const char* const kSandboxButton;
 extern const char* const kChallengeButton;
@@ -29,6 +34,39 @@ static uint32_t Crc(const uint8_t* p, size_t n) {
 // Patched movies, by the CRC of the original: the player may keep the data it was given.
 static struct { uint32_t crc; size_t n; uint8_t* data; } g_cache[8];
 
+
+// The player owns the data it is streamed: when a movie is unloaded (the profile name dialog is, once
+// closed) it frees it through the game's allocator (8562a0), which knows only its own blocks. A patched
+// copy is ours, so that free is turned into one of the game's original, kept here until then.
+static struct { void* volatile ours; void* orig; } g_handed[16];
+static volatile LONG g_handedN;
+typedef int(__cdecl* FreeT)(void*, void*);
+static FreeT oFree;
+static int __cdecl hFree(void* heap, void* p) {
+    if (p && g_handedN) {
+        for (auto& c : g_cache)
+            if (c.data == p) {
+                for (auto& h : g_handed)
+                    if (h.ours == p && InterlockedCompareExchangePointer((void* volatile*)&h.ours, nullptr, p) == p) {
+                        void* orig = h.orig;
+                        InterlockedDecrement(&g_handedN);
+                        return oFree(heap, orig);
+                    }
+                return 0;                                 // never the game's to free
+            }
+    }
+    return oFree(heap, p);
+}
+static void Handed(const uint8_t* ours, const uint8_t* orig) {
+    for (auto& h : g_handed)
+        if (!h.ours) {
+            h.orig = (void*)orig;
+            InterlockedIncrement(&g_handedN);
+            InterlockedExchangePointer((void* volatile*)&h.ours, (void*)ours);
+            return;
+        }
+}
+
 typedef int(__cdecl* StreamT)(void*, uintptr_t, uintptr_t, const uint8_t*, int);
 static StreamT oStream;
 static int __cdecl hStream(void* h, uintptr_t level, uintptr_t zero, const uint8_t* data, int size) {
@@ -37,7 +75,7 @@ static int __cdecl hStream(void* h, uintptr_t level, uintptr_t zero, const uint8
         if (At<uint32_t>((uintptr_t)data + 4) != (uint32_t)size) return;
         uint32_t crc = Crc(data, size);
         for (auto& c : g_cache)
-            if (c.data && c.crc == crc) { data = c.data; size = (int)c.n; return; }
+            if (c.data && c.crc == crc) { Handed(c.data, data); data = c.data; size = (int)c.n; return; }
         uint8_t* out;
         size_t n;
         int added = g_rows ? PatchMenuMovie(data, size, &out, &n, g_rows) : 0;
@@ -46,9 +84,14 @@ static int __cdecl hStream(void* h, uintptr_t level, uintptr_t zero, const uint8
                 added & 1 ? " Community Patch Settings" : "", added & 2 ? " Sandbox" : "", added & 4 ? " More from TRG Studios" : "");
         else if (FixPadLabels(data, size, &out, &n))
             Log("[menu] Control settings movie %08x: PlayStation pad labels fixed", crc);
+        else if (oFree && SettingsKeyboardOn() && PatchTextDialog(data, size, &out, &n))
+            Log("[menu] text box movie %08x: tells the on-screen keyboard when it is shown", crc);
         else return;
+        bool kept = false;
         for (auto& c : g_cache)                           // kept for good: the player may still use it
-            if (!c.data) { c = { crc, n, out }; break; }
+            if (!c.data) { c = { crc, n, out }; kept = true; break; }
+        if (!kept) { free(out); return; }
+        Handed(out, data);
         data = out;
         size = (int)n;
     });
@@ -92,6 +135,7 @@ void MenuInit() {
     g_rows = (IniInt("Interface", "SettingsMenu", 1) ? 1 : 0) | (FreeplayOn() ? 2 : 0) | (IniInt("Interface", "MoreFromTrg", 1) ? 4 : 0);
     if (!(g_rows & 1)) Log("[menu] settings menu off");
     oStream = (StreamT)Hook("movie stream", 0x775990, "51 8b 44 24 08 53 85 c0", 5, (void*)hStream);
+    if (oStream) oFree = (FreeT)Hook("movie data free", 0x8562a0, "8b 44 24 08 50 e8", 5, (void*)hFree);
 }
 
 // The handler starts by comparing the item with L"m_new_story"; found by that, in either build.
@@ -112,7 +156,53 @@ static uintptr_t FindItemHandler() {
     return 0;
 }
 
+// ---- the movies' events to the game (dustai) ------------------------------------------------
+// PCUIEvents.Send(id, ...) from a movie reaches this handler (thiscall: argc, argv; argv[0] the id as
+// text). Ids above 999 that it does not know go on to the game's other handler; the text box ids
+// (swfpatch.cpp, PatchTextDialog) are taken here.
+typedef int(__fastcall* EventsT)(uintptr_t, void*, int, const wchar_t**);
+static EventsT oEvents;
+static int __fastcall hEvents(uintptr_t self, void* edx, int argc, const wchar_t** argv) {
+    int which = 0;
+    Guard([&] {
+        if (argc < 1 || !argv || !argv[0]) return;
+        char id[8] = {};
+        for (int i = 0; i < 7 && argv[0][i]; i++) id[i] = (char)argv[0][i];
+        which = !strcmp(id, kTextShown) ? 1 : !strcmp(id, kTextHidden) ? 2 : 0;
+    });
+    if (which) {
+        SettingsTextBox(which == 1);
+        return 1;
+    }
+    return oEvents(self, edx, argc, argv);
+}
+static uintptr_t FindEvents() {
+    auto nt = (IMAGE_NT_HEADERS*)(g_dust + ((IMAGE_DOS_HEADER*)g_dust)->e_lfanew);
+    auto sec = IMAGE_FIRST_SECTION(nt);
+    // mov eax, 1a94h; call _chkstk; cmp [esp+1a98h], 0; push edi; mov edi, ecx
+    static const uint8_t a[] = { 0xb8, 0x94, 0x1a, 0x00, 0x00, 0xe8 }, b[] = { 0x83, 0xbc, 0x24, 0x98, 0x1a, 0x00, 0x00, 0x00, 0x57, 0x8b, 0xf9 };
+    uintptr_t found = 0;
+    for (int i = 0; i < nt->FileHeader.NumberOfSections; i++, sec++) {
+        if (!(sec->Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+        auto p = (const uint8_t*)g_dust + sec->VirtualAddress;
+        size_t n = sec->Misc.VirtualSize;
+        for (size_t k = 0; k + 32 <= n; k++) {
+            if (memcmp(p + k, a, sizeof a) || memcmp(p + k + 10, b, sizeof b)) continue;
+            if (found) return 0;                          // must be unique
+            found = (uintptr_t)(p + k);
+        }
+    }
+    return found;
+}
+
 void MenuDustLoaded() {
+    oEvents = nullptr;
+    if (g_dust && SettingsKeyboardOn()) {
+        uintptr_t va = 0;
+        Guard([&] { va = FindEvents(); });
+        if (va) oEvents = (EventsT)Hook("movie events", va, "b8 94 1a 00 00", 5, (void*)hEvents);
+        else Log("[menu] movie events handler not found, the on-screen keyboard stays off");
+    }
     if (!g_dust || !oStream) return;
     uintptr_t va = 0;
     Guard([&] { va = FindItemHandler(); });
