@@ -1,0 +1,183 @@
+# From Dust: Community Patch
+
+An open-source community patch for the PC version of From Dust: controller and 4K fixes, higher frame rates, upscaling, upscaled textures, sandbox mode and more.
+
+<p>
+  <a href="docs/preview.webp"><img src="docs/preview.webp" alt="Preview" width="49%"></a>
+  <a href="docs/screenshot.webp"><img src="docs/screenshot.webp" alt="Screenshot" width="49%"></a>
+</p>
+
+## Features
+
+**Performance**
+- 60 FPS support (up to 120) with original simulation speed
+- Frame rate independent game logic and effects
+- Accurate frame pacing
+- Deferred water and terrain simulation
+- Hybrid CPU support (performance cores)
+
+**Input**
+- Raw mouse input without acceleration, smoothing or minimum step
+- Screen-space cursor movement
+- Optional standard mouse pointer
+- Unrestricted camera rotation, without recentering on the cursor
+- Removed object snapping and terrain slowdown for mouse
+- Configurable edge panning and edge push-back
+- No camera drift when the pointer is outside the playing field
+- Adjustable cursor and camera speed
+- Faster camera movement while holding Ctrl
+
+**Camera**
+- Field of view setting, 69 degrees (the game's) to 100 degrees across, with the global view widened in proportion; cutscenes keep theirs
+- The same view height on screens wider than 16:9 (the game keeps the width and cuts the top and bottom)
+- Farther zoom out (up to three times) with the mouse wheel, the right stick and the global view
+
+**Controller**
+- Working controller camera: the cursor and the camera follow the left stick again (the mouse fixes turn themselves off while a controller is in use)
+- Automatic switching between controller and keyboard and mouse, as soon as either is used
+- Controllers in any XInput slot, and the one last used is the one the game reads
+- PlayStation controllers (DualShock 4, DualSense, DualSense Edge) by USB or Bluetooth without Steam Input, with vibration
+- Controller list refreshed when a controller is plugged in after the game started
+- Xbox Series and PlayStation button prompts, chosen by the controller in use
+- Controller buttons skip videos and cutscenes
+
+**Graphics**
+- Maximum model detail at all distances (terrain, vegetation, objects, villagers)
+- Extended sun shadow distance
+- Increased shadow resolution (2x, 4x)
+- Shadows for small and distant objects
+- Improved water: screen-space reflections, sun specular, detail ripples, smooth normals, full resolution refraction
+- Adjustable water shimmer speed
+- Upscaling: AMD FSR 1 or NVIDIA NIS, with Native (sharpening only), Quality, Balanced, Performance and Ultra performance; the menus and HUD stay at full resolution
+- Upscaled textures: every texture of the game at twice its resolution, built on your PC from the settings page (AI for colour and interface textures)
+
+**System**
+- Borderless full screen with instant Alt+Tab
+- High DPI support
+- Menus and HUD at the right size at 4K and above
+- Community Patch Settings in Help & Options, to change these settings in the game
+- Skippable intro, videos and cutscenes
+- Offline start without Ubisoft Connect
+- Job queue race condition fix
+
+**Extras**
+- Sandbox mode
+- Developer world editor (F2)
+- World powers on the numeric keypad (experimental)
+- Unlockable story maps and challenges
+
+All features can be configured in `FromDust.CommunityPatch.ini`, or in the game: **Help & Options → Community Patch Settings**, in the main menu and the pause menu.
+It works with a controller (D-pad or left stick to choose and change, LB/RB for the group, A to change, Y for defaults, Start/Menu to apply, B to go back), the keyboard (arrows, Tab, Enter, Esc) and the mouse (click a value: left half goes back, right half forward).
+Apply writes the file. The frame rate (30 to 120), button prompts, vibration and pointer size change at once; the rest when the game next starts, as the line under the list says.
+
+## Sandbox
+
+<a href="docs/sandbox.webp"><img src="docs/sandbox.webp" alt="Sandbox mode" width="100%"></a>
+
+Every story map and challenge map without goals, villagers or totems, with all powers and natural events. Story progress and challenge results are not affected.
+
+Choose **Play → Sandbox** in the main menu, then a map. **Play → Challenge mode** shows the challenges as before.
+
+In a map the panel at the left lists the powers and events.
+
+| Keyboard | Controller | Action |
+|---|---|---|
+| 1 2 3 4 | D-pad up/down to the row, D-pad right | Sand, lava, water, plants |
+| 5 6 7 | the same | Jellify water, evaporate water, bigger sphere |
+| 8 9 0 - | the same | Infinite earth, black hole, caldera, inverse caldera |
+| Number pad 1 2 3 4 | the same | Rain, volcano, caldera, crack, at the Breath |
+| Number pad 0 | the same | Stop all events |
+| T | the same | Kind of tree: fire, water, explosive |
+| Shift, X (tap or hold) | X, B (Square, Circle) (tap or hold) | Actions of the selected matter: mountains, calderas, volcanoes, sources, trees, tsunami |
+| F4 | Right stick click | Hide or show the panel |
+
+The game's own D-pad power slots do nothing in a sandbox map, so the D-pad is free for the panel. The panel shows the controller's buttons while a controller is in use.
+
+Can be disabled with `Sandbox=0`.
+
+## Upscaling
+
+**Upscaling** tab: the 3D scene is drawn at a lower resolution and enlarged before the menus and HUD, which stay sharp.
+
+| Mode | Scene resolution | At 3840x2160 |
+|---|---|---|
+| Native | 100% | 3840x2160, sharpening only |
+| Quality | 67% | 2560x1440 |
+| Balanced | 59% | 2256x1268 |
+| Performance | 50% | 1920x1080 |
+| Ultra performance | 33% | 1280x720 |
+
+- AMD FSR 1 (EASU and RCAS) and NVIDIA Image Scaling are spatial upscalers that run on any Direct3D 9 graphics card. They have no anti-aliasing of their own, and the game has none switched on to turn off.
+- DLSS, FSR 2/3, XeSS and frame generation need Direct3D 11 or 12 and motion vectors, which this Direct3D 9 game does not have.
+- The resolution needs a restart; the upscaler and the sharpness change at once.
+- Textures get a negative mipmap bias while the scene is drawn smaller, as AMD and NVIDIA recommend, so they stay as detailed as at full resolution.
+
+## Upscaled textures
+
+**Textures** tab, **Build upscaled textures**: every 2D texture of the game (293 different ones in `BinPC`) is made twice as large:
+
+- Colour textures, the menus, HUD, fonts and icons go through Real-ESRGAN (realesr-general-x4v3) on the graphics card (Direct3D 11 compute).
+- Normal maps, specular maps, masks, ambient occlusion and colour ramps are smoothed only, since a network made for pictures would invent detail in them.
+- The results are DDS files in `FromDust.CommunityPatch.textures` next to the game, about 300 MB.
+- The build takes 1 to 2 minutes on an RTX 4070 Ti, and much longer on slower cards. It keeps the graphics card and processor busy, so the game slows down until it is done.
+- **Pause**, **Resume** and **Cancel** work at any time. What is built stays built, and **Start** goes on from there.
+- The textures are shown from the next map loaded.
+- The 23 cube and volume textures (a few animated effects and one sky) keep their size.
+
+The game is a 32-bit program. The larger textures need the 4 GB of address space a "large address aware" exe gets, so `From_Dust.exe` has to carry that flag. The log says whether it does: `[memory] large address aware`. A Steam file check puts back the original exe, without it. Without the flag, the loader stops adding textures when memory runs short.
+
+## Installation
+
+1. Download the latest release from this repository's Releases page.
+2. Extract the archive into the game folder, next to `From_Dust.exe`.
+
+To uninstall, delete `dinput8.dll`, `FromDust.CommunityPatch.*` and the `FromDust.CommunityPatch.textures` folder.
+
+## Compatibility
+
+| Version | Status |
+|---|---|
+| Ubisoft Connect | Supported |
+| Steam | Supported |
+
+The Steam version has the gameplay DLL of September 2011, from before the mouse camera update of February 2012. The patch gives it the same mouse camera. `RecenterWhileRotating` and `FollowPointerOffField` do not apply there, and `ScreenSpaceCursor=0` or `EdgePushBack=1` keeps its original camera.
+
+Tested on Windows 10, with both gameplay DLLs. `From_Dust.exe` SHA-1: `8b9288f81c084853a77b4993a9fd8a968a3198fc` (Ubisoft Connect). The Steam one, `7d279a03701649db0a25f2714d60fa7cc352b0d4`, is the same program with a different signature.
+
+## Reporting issues
+
+Open an issue on this repository and attach `FromDust.CommunityPatch.log`.
+
+## Building
+
+Requires Visual Studio 2022 with the C++ tools, or the LLVM MinGW toolchain (`build-clang.sh`, i686 clang).
+
+| Script | Purpose |
+|---|---|
+| `build.bat` | Builds `build/dinput8.dll` |
+| `build-clang.sh` | Builds `build/dinput8.dll` with clang (set `CLANG_BIN` to the toolchain's bin folder) |
+| `tools/prompts/gen_glyphs.py` | Draws the button artwork in `prompts/` (Python, Pillow) |
+| `release.bat` | Packs `dist/FromDust.CommunityPatch.zip` |
+| `shaders/build.py` | Compiles the water shaders (Windows SDK, Python) |
+| `tools/watertest.bat` | Compares the water shaders with the originals |
+| `tools/hang.py` | Analyzes a hang dump |
+| `shaders/build_upscale.py` | Compiles the FSR 1 and NIS shaders into `src/upscale_shaders.h` |
+| `shaders/build_esrgan.py` | Compiles the Real-ESRGAN compute shaders into `src/esrgan_shaders.h` |
+| `tools/textures/convert_esrgan.py` | Converts `realesr-general-x4v3.pth` to `data/FromDust.CommunityPatch.esrgan.bin` (reads the pickle without running it) |
+| `tools/textures/esrgan_ref.py` | Runs the network on the processor (numpy), to check the compute shaders |
+
+## License
+
+[MIT](LICENSE). Third-party parts (AMD FSR 1 and NVIDIA Image Scaling, MIT; Real-ESRGAN, BSD 3-Clause): [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), shipped as `FromDust.CommunityPatch.third-party.txt`.
+
+## Credits
+
+From Dust: Community Patch is a separate project. It began from the MIT-licensed source code of an earlier From Dust fix by [skoinks](https://github.com/skoinks), whose copyright notice is kept in [LICENSE](LICENSE) as that licence requires. Thanks to skoinks for that groundwork.
+
+Not affiliated with Ubisoft. From Dust is a trademark of Ubisoft Entertainment.
+
+## Notes on the controller changes
+
+- The game reads one XInput controller. The patch gives it whichever controller (XInput or PlayStation) was used last; with Steam Input on, Steam's virtual controller is just another XInput controller.
+- The game's tooltips and subtitles are Flash movies that contain Xbox 360 and PlayStation 3 button art. Xbox prompts use the Xbox 360 art (the same A/B/X/Y and LB/RB/LT/RT labels as the Xbox Series controllers); PlayStation prompts use the PlayStation art (✕ ○ □ △, L1/R1/L2/R2). That art comes from the HUD's texture atlas (`SandBox_HUD_*_0_NOMIP`); its Xbox 360 and PlayStation 3 buttons are redrawn as Xbox Series and PlayStation 5 ones from `FromDust.CommunityPatch.prompts-hud.bin` as the game loads it. The engine's own button font is replaced with Xbox Series or PlayStation 5 artwork from `FromDust.CommunityPatch.prompts-xbox.dds` and `-playstation.dds`. The same file redraws the controller picture on the Control settings screen (Help & Options → Control settings → Gamepad): an Xbox Series controller for Xbox prompts, a DualSense for PlayStation prompts. The game always showed its Xbox 360 picture there, because it reports every XInput controller as an Xbox one; with PlayStation prompts the patch asks for the PlayStation picture instead, and fixes the game's bug that left that page's triggers labelled "L2" and "R2" instead of "Absorb matter" and "Release matter".
+- Above 2880 pixels the game's Flash player fell back to the movies' authored size, which is why the UI was tiny at 4K. `UnclampStage` removes that limit.
