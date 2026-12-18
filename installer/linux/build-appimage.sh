@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds FromDust.CommunityPatch-<version>-x86_64.AppImage, on Linux (g++, mksquashfs).
+# Builds FromDust.CommunityPatch-<version>-Automatic-Setup-Linux.AppImage, on Linux (g++, mksquashfs).
 #   PAYLOAD  the patch's files (build/payload, from build-installer.sh); font.bin (the installer's text,
 #            Noto Sans baked by tools/installer/bake_font.py) is taken from here
 #   RUNTIME  the AppImage type 2 runtime (github.com/AppImage/type2-runtime, MIT), the program put in
@@ -21,7 +21,7 @@ cp fromdust-community-patch.desktop "$B/AppDir/"
 cp "$PAYLOAD/../icon.png" "$B/AppDir/fromdust-community-patch.png" 2>/dev/null || cp icon.png "$B/AppDir/fromdust-community-patch.png"
 ln -s fromdust-community-patch.png "$B/AppDir/.DirIcon"
 mksquashfs "$B/AppDir" "$B/app.squashfs" -root-owned -noappend -comp zstd -quiet
-A="$OUT/FromDust.CommunityPatch-$V-x86_64.AppImage"
+A="$OUT/FromDust.CommunityPatch-$V-Automatic-Setup-Linux.AppImage"
 cat "$RUNTIME" "$B/app.squashfs" > "$A"
 chmod +x "$A"
 echo "built $A"

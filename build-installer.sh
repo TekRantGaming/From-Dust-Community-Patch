@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds the release: build/release/FromDust.CommunityPatch-<version>-Installer.exe (the installer, with the
-# patch inside) and build/release/FromDust.CommunityPatch-<version>.zip (the same files, to copy by hand).
+# Builds the release: build/release/FromDust.CommunityPatch-<version>-Automatic-Setup-Windows.exe (the installer, with the
+# patch inside) and build/release/FromDust.CommunityPatch-<version>-Manual-Installation-Windows-Linux.zip (the same files, to copy by hand).
 # Run build-clang.sh first. CLANG_BIN as for build-clang.sh. HUD_BIN: the HUD button atlas made by
 # tools/prompts/gen_hud.py from the game's files (default: ../work/prompts/out/).
 set -e
@@ -31,9 +31,9 @@ abs() { (cd "$(dirname "$1")" && echo "$(pwd -W 2>/dev/null || pwd)/$(basename "
 "${B}i686-w64-mingw32-windres" -I build -I installer installer/installer.rc -O coff -o build/installer_res.o
 "${B}i686-w64-mingw32-clang++" -std=c++17 -O2 -municode -mwindows -static -static-libgcc -static-libstdc++ \
     -Wno-missing-braces -Wno-unused-function \
-    installer/installer.cpp build/installer_res.o -o "build/release/FromDust.CommunityPatch-$V-Installer.exe" \
+    installer/installer.cpp build/installer_res.o -o "build/release/FromDust.CommunityPatch-$V-Automatic-Setup-Windows.exe" \
     -luser32 -lgdi32 -lshell32 -lole32 -ladvapi32 -lversion -limagehlp
-echo "built build/release/FromDust.CommunityPatch-$V-Installer.exe"
+echo "built build/release/FromDust.CommunityPatch-$V-Automatic-Setup-Windows.exe"
 
 # the zip: the instructions, and the files in a folder to drag into the game's folder
 Z=build/zip
@@ -42,5 +42,5 @@ cp "$P"/* "$Z/Game files/"
 cp installer/HOW-TO-INSTALL.txt "$Z/HOW TO INSTALL.txt"
 # Python's zipfile writes "/" between folders. PowerShell's Compress-Archive writes "\\", which Linux and macOS
 # tools take as part of the file name (every file came out as "Game files\\dinput8.dll").
-"${PYTHON:-python}" -I tools/installer/make_zip.py "$Z" "build/release/FromDust.CommunityPatch-$V.zip"
-echo "built build/release/FromDust.CommunityPatch-$V.zip"
+"${PYTHON:-python}" -I tools/installer/make_zip.py "$Z" "build/release/FromDust.CommunityPatch-$V-Manual-Installation-Windows-Linux.zip"
+echo "built build/release/FromDust.CommunityPatch-$V-Manual-Installation-Windows-Linux.zip"

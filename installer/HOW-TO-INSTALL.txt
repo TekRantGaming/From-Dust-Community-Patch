@@ -1,8 +1,9 @@
 From Dust Community Patch by TRG
 ================================
 
-This zip is for installing the patch by hand. The installer (FromDust.CommunityPatch-...-Installer.exe)
-does the same steps for you.
+This zip is for installing the patch by hand, on Windows or Linux. The automatic setups do the same
+steps for you: FromDust.CommunityPatch-...-Automatic-Setup-Windows.exe on Windows and
+FromDust.CommunityPatch-...-Automatic-Setup-Linux.AppImage on Linux.
 
 
 1. Find the game's folder
@@ -52,8 +53,8 @@ minutes.
 
 Linux and Steam Deck
 --------------------
-The AppImage (FromDust.CommunityPatch-...-x86_64.AppImage) does all of this for you; on a Steam Deck,
-use it in Desktop Mode. By hand, the steps are the same as above. The game's folder is usually:
+The Linux automatic setup (the .AppImage) does all of this for you; on a Steam Deck, use it in
+Desktop Mode. By hand, the steps are the same as above. The game's folder is usually:
 
   ~/.local/share/Steam/steamapps/common/From Dust
 

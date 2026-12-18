@@ -22,7 +22,7 @@ BEGIN
             VALUE "FileDescription", "From Dust Community Patch installer"
             VALUE "FileVersion", VERSION
             VALUE "LegalCopyright", "MIT License"
-            VALUE "OriginalFilename", "FromDust.CommunityPatch.Installer.exe"
+            VALUE "OriginalFilename", "FromDust.CommunityPatch-Automatic-Setup-Windows.exe"
             VALUE "ProductName", "From Dust Community Patch by TRG"
             VALUE "ProductVersion", VERSION
         END

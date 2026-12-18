@@ -182,7 +182,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 
-AppImage type 2 runtime: the start of the Linux installer (FromDust.CommunityPatch-<version>-x86_64.AppImage),
+AppImage type 2 runtime: the start of the Linux setup (FromDust.CommunityPatch-<version>-Automatic-Setup-Linux.AppImage),
 which mounts the rest and runs it. https://github.com/AppImage/type2-runtime
 ----------------------------------------------------------------------------------------------
 MIT License

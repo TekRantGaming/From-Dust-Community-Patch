@@ -138,16 +138,16 @@ The pictures are fetched the first time the page opens and kept in `FromDust.Com
 
 Download the latest release from this repository's Releases page. There are two ways to install it.
 
-**The installer** (`FromDust.CommunityPatch-<version>-Installer.exe`): it finds From Dust in your Steam libraries and in Ubisoft Connect, or you choose the game folder yourself. Then it installs the patch, updates it, or removes it.
+**The installer** (`FromDust.CommunityPatch-<version>-Automatic-Setup-Windows.exe`): it finds From Dust in your Steam libraries and in Ubisoft Connect, or you choose the game folder yourself. Then it installs the patch, updates it, or removes it.
 - It keeps an existing `FromDust.CommunityPatch.ini`, so your settings stay.
 - If another `dinput8.dll` is in the folder, it moves it to `dinput8.dll.backup` and puts it back when you uninstall.
 - It can set `From_Dust.exe` to use 4 GB of memory, which the upscaled textures need. It keeps `From_Dust.exe.backup` and clears the flag again when you uninstall.
 - It asks for administrator rights only when Windows refuses a write, for example in `C:\Program Files (x86)`.
 - The installer is not signed, so Windows SmartScreen may warn you about it. Choose More info > Run anyway.
 
-**On Linux and Steam Deck** (`FromDust.CommunityPatch-<version>-x86_64.AppImage`): make it executable (right-click > Properties > Permissions, or `chmod +x`) and open it, in Desktop Mode on a Steam Deck. It finds From Dust in Steam (also the Flatpak and Snap Steam) and in Ubisoft Connect under Wine, Lutris, Heroic or Bottles, or you choose the folder. It installs the same files as the Windows installer, keeps your ini, and can set the 4 GB flag in the same way. Without a desktop it works from a terminal: `--detect`, `--install <folder>`, `--uninstall <folder>`. The game needs no launch options: Proton loads the patch's `dinput8.dll` by itself. The Windows installer also works under Proton or Wine, and the zip works everywhere.
+**On Linux and Steam Deck** (`FromDust.CommunityPatch-<version>-Automatic-Setup-Linux.AppImage`, for x86-64): make it executable (right-click > Properties > Permissions, or `chmod +x`) and open it, in Desktop Mode on a Steam Deck. It finds From Dust in Steam (also the Flatpak and Snap Steam) and in Ubisoft Connect under Wine, Lutris, Heroic or Bottles, or you choose the folder. It installs the same files as the Windows installer, keeps your ini, and can set the 4 GB flag in the same way. Without a desktop it works from a terminal: `--detect`, `--install <folder>`, `--uninstall <folder>`. The game needs no launch options: Proton loads the patch's `dinput8.dll` by itself. The Windows installer also works under Proton or Wine, and the zip works everywhere.
 
-**By hand** (`FromDust.CommunityPatch-<version>.zip`): extract it, open the `Game files` folder and drag everything in it into the game folder, next to `From_Dust.exe`. `HOW TO INSTALL.txt` in the zip explains each step.
+**By hand** (`FromDust.CommunityPatch-<version>-Manual-Installation-Windows-Linux.zip`): extract it, open the `Game files` folder and drag everything in it into the game folder, next to `From_Dust.exe`. `HOW TO INSTALL.txt` in the zip explains each step.
 
 The controller works as soon as the patch is installed: the controls switch to the gamepad when you use it, and back to keyboard and mouse when you use those (`[Controller] AutoSwitch`).
 
@@ -194,11 +194,11 @@ Requires Visual Studio 2022 with the C++ tools, or the LLVM MinGW toolchain (`bu
 
 ## License
 
-[MIT](LICENSE). Third-party parts (AMD FSR 1 and NVIDIA Image Scaling, MIT; Real-ESRGAN, BSD 3-Clause; in the Linux installer, Noto Sans, SIL Open Font License 1.1, and the AppImage runtime, MIT): [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), shipped as `FromDust.CommunityPatch.third-party.txt`.
+[GPL-3.0](LICENSE) (version 3 or later). Third-party parts (AMD FSR 1 and NVIDIA Image Scaling, MIT; Real-ESRGAN, BSD 3-Clause; in the Linux installer, Noto Sans, SIL Open Font License 1.1, and the AppImage runtime, MIT): [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), shipped as `FromDust.CommunityPatch.third-party.txt`.
 
 ## Credits
 
-From Dust: Community Patch is a separate project. It began from the MIT-licensed source code of an earlier From Dust fix by [skoinks](https://github.com/skoinks), whose copyright notice is kept in [LICENSE](LICENSE) as that licence requires. Thanks to skoinks for that groundwork.
+From Dust: Community Patch is a separate project. It began from the MIT-licensed source code of an earlier From Dust fix by [skoinks](https://github.com/skoinks), whose MIT notice is kept at the end of [LICENSE](LICENSE) as that licence requires. Thanks to skoinks for that groundwork.
 
 Not affiliated with Ubisoft. From Dust is a trademark of Ubisoft Entertainment.
 
