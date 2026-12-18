@@ -355,7 +355,7 @@ The patch is licensed under the [**GNU General Public License version 3**](LICEN
 AMD and FidelityFX are trademarks of Advanced Micro Devices, Inc. NVIDIA is a trademark of NVIDIA Corporation. This project is not sponsored or endorsed by AMD or NVIDIA.
 
 > [!NOTE]
-> **AI disclosure:** this patch was made almost entirely with Claude Code (Anthropic). The repository owner directed and tested the work; the AI did the analysis, code, tools and documentation.
+> **AI disclosure:** this patch was made almost entirely with AI tools. The repository owner directed and tested the work; the AI did the analysis, code, tools and documentation.
 
 > [!IMPORTANT]
 > This project is not affiliated with or endorsed by Ubisoft, Microsoft, Xbox, Sony, PlayStation or Valve. From Dust is a trademark of Ubisoft Entertainment. The patch contains no game code or assets: the button artwork is drawn by the patch's own tools, and the upscaled textures are made on your PC from your own copy of the game. Do not open issues asking for game files.
