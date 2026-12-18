@@ -162,6 +162,15 @@ void MenuInit();                                                  // menu.cpp
 void MenuDustLoaded();
 void SettingsInit();                                              // settings.cpp
 void SettingsOpen();
+void ProjectsOpen();                                              // More from TRG Studios (settings.cpp draws it)
+struct ProjectInfo { const char* name; const char* repo; const char* initials; const char* art; };   // projects.cpp
+const ProjectInfo* ProjectsList(int* n);                          // [0] is the featured one
+void ProjectsArtStart();
+LONG ProjectsArtVersion();
+void ProjectsArtLock();
+void ProjectsArtUnlock();
+bool ProjectsArt(int i, const uint32_t** px, int* w, int* h);     // premultiplied BGRA, under ProjectsArtLock
+void ProjectsOpenUrl(const char* url);
 bool SettingsActive();                                            // the page is shown
 bool SettingsBlocking();                                          // the game gets no input
 void SettingsFrame();                                             // main thread, every frame

@@ -1,5 +1,6 @@
 // Adds "Community Patch Settings" to the Help & Options box of the main menu movie
-// (map_launcher_16_by_9/16_by_10/4_by_3), and "Sandbox" to its Play box, as the movie is loaded.
+// (map_launcher_16_by_9/16_by_10/4_by_3), "Sandbox" to its Play box, and "More from TRG Studios" to the
+// top-level list (between Memory of the Tribe and Exit game), as the movie is loaded.
 // Pure byte work: no game state, so tools/menu/swfpatch_test.cpp can run it on the extracted movies.
 //
 // The Play box (New story, Challenge mode, Resume the story, Back) gets m_sandbox, a copy of
@@ -18,6 +19,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 
 extern const char* const kPatchButton;
 const char* const kPatchButton = "m_patch_settings";
@@ -25,6 +27,8 @@ extern const char* const kSandboxButton;
 const char* const kSandboxButton = "m_sandbox";
 extern const char* const kChallengeButton;
 const char* const kChallengeButton = "m_challenge_mode";
+extern const char* const kMoreButton;
+const char* const kMoreButton = "m_more_trg";
 
 namespace {
 
@@ -276,11 +280,13 @@ static void Listen(Asm& s, const char* button, const char* handler) {
 }
 // button.focusOnLeft = parent.<left>; button.content = label
 static void Dress(Asm& s, const char* button, const char* left, const char* label) {
-    s.getVar(button);
-    s.push("focusOnLeft");
-    s.getVar("parent");
-    s.member(left);
-    s.op(0x4f);
+    if (left) {
+        s.getVar(button);
+        s.push("focusOnLeft");
+        s.getVar("parent");
+        s.member(left);
+        s.op(0x4f);
+    }
     s.getVar(button);
     s.push("content");
     s.push(label);
@@ -290,6 +296,7 @@ static void Dress(Asm& s, const char* button, const char* left, const char* labe
 struct Spec;
 static void OptionsScript(const Spec&, Buf& out);
 static void PlayScript(const Spec&, Buf& out);
+static void MoreScript(const Spec&, Buf& out);
 
 // One box and the row added to it.
 struct Spec {
@@ -302,12 +309,15 @@ struct Spec {
     const char* copyTo[3];
     int copies;
     void (*script)(const Spec&, Buf&);
+    bool list;             // a plain list: no background; the rows below move down a row
 };
 static const Spec kOptions = { "m_howtoplay", "m_credits", "m_patch_settings", "Community Patch Settings", "onCreditsButtonClick",
                                { "m_howtoplay", "localizationId", "4 4 3" }, { "m_credits", "m_content", "Community Patch Settings" }, 3,
                                OptionsScript };
 static const Spec kPlay = { "m_new_story", "m_challenge", "m_sandbox", "Sandbox", "onChallengeButtonClick",
                             { "m_new_story" }, { "m_challenge" }, 1, PlayScript };
+static const Spec kMore = { "m_settings", "m_dustpedia", "m_more_trg", "More from TRG Studios", "onDustpediaButtonClick",
+                            { "m_settings", "Dustpedia" }, { "m_dustpedia", "More from TRG Studios" }, 2, MoreScript, true };
 
 static void OptionsScript(const Spec& sp, Buf& out) {
     Asm body;
@@ -333,6 +343,65 @@ static void PlayScript(const Spec& sp, Buf& out) {
     Listen(s, sp.button, "onSandboxClick");
     Listen(s, "m_challenge", "onChallengeModeClick");
     Dress(s, sp.button, "m_play", sp.label);
+    out.buf(s.b);
+}
+
+// The list turns its other rows off while a box is open (disableMainMenuButtonsForPlay and
+// ...ForOptions, and the enable ones): each is wrapped so that the new row follows m_exit.
+//   if (this.<f> != this.__trg_w<i>) { this.__trg_o<i> = this.<f>;
+//       this.__trg_w<i> = function () { this.__trg_o<i>(); this.m_more_trg.enable = this.m_exit.enable; };
+//       this.<f> = this.__trg_w<i>; }
+static void MoreScript(const Spec& sp, Buf& out) {
+    Asm body;
+    SendItem(body, sp.button);
+    Asm s;
+    DefFunction(s, "onMoreFromTrgClick", body);
+    Listen(s, sp.button, "onMoreFromTrgClick");
+    Dress(s, sp.button, nullptr, sp.label);
+    static const char* const fns[] = { "enableMainMenuButtonsForPlay", "disableMainMenuButtonsForPlay",
+                                       "enableMainMenuButtonsForOptions", "disableMainMenuButtonsForOptions" };
+    for (int i = 0; i < 4; i++) {
+        char o[16], w[16];
+        snprintf(o, sizeof o, "__trg_o%d", i);
+        snprintf(w, sizeof w, "__trg_w%d", i);
+        Asm wrap;                                     // the wrapper's body
+        wrap.pushInt(0);
+        wrap.getVar("this");
+        wrap.push(o);
+        wrap.op(0x52);                                // CallMethod
+        wrap.op(0x17);
+        wrap.getVar("this");
+        wrap.member(sp.button);
+        wrap.push("enable");
+        wrap.getVar("this");
+        wrap.member("m_exit");
+        wrap.member("enable");
+        wrap.op(0x4f);                                // SetMember
+        Asm blk;
+        blk.getVar("this");                           // this.o = this.f
+        blk.push(o);
+        blk.getVar("this");
+        blk.member(fns[i]);
+        blk.op(0x4f);
+        blk.getVar("this");                           // this.w = function
+        blk.push(w);
+        DefFunction(blk, "", wrap);
+        blk.op(0x4f);
+        blk.getVar("this");                           // this.f = this.w
+        blk.push(fns[i]);
+        blk.getVar("this");
+        blk.member(w);
+        blk.op(0x4f);
+        s.getVar("this");                             // if (this.f == this.w) skip
+        s.member(fns[i]);
+        s.getVar("this");
+        s.member(w);
+        s.op(0x49);                                   // Equals2
+        s.op(0x9d);                                   // If
+        s.b.u16(2);
+        s.b.u16((int)blk.b.n);
+        s.b.buf(blk.b);
+    }
     out.buf(s.b);
 }
 
@@ -383,7 +452,7 @@ static bool PatchSprite(const Spec& sp, const uint8_t* b, size_t len, Buf& out) 
         if (!strcmp(p.name, sp.after)) depthCredits = p.depth;
         else if (!strcmp(p.name, sp.prev)) depthHow = p.depth;
     }
-    if (depthCredits < 1 || depthHow < 1 || !haveCy) return false;
+    if (depthCredits < 1 || depthHow < 1 || (!haveCy && !sp.list)) return false;
     // the row below: the nearest one under `after`
     for (int d = 0; d < 256; d++)
         if (named[d] && yOf[d] > yOf[depthCredits] && (depthBack < 0 || yOf[d] < yOf[depthBack])) depthBack = d;
@@ -401,7 +470,7 @@ static bool PatchSprite(const Spec& sp, const uint8_t* b, size_t len, Buf& out) 
     int32_t row = yOf[depthCredits] - yOf[depthHow];               // twips, 44 px
     if (row < 200 || row > 2000) return false;
     int32_t shift[256] = {};
-    for (int d = 0; d < 256; d++) if (named[d]) shift[d] = yOf[d] > yOf[depthCredits] ? row / 2 : -row / 2;
+    for (int d = 0; d < 256; d++) if (named[d]) shift[d] = sp.list ? (yOf[d] > yOf[depthCredits] ? row : 0) : yOf[d] > yOf[depthCredits] ? row / 2 : -row / 2;
     const int32_t newOffset = row;                                 // from m_credits, after its shift
     const double stretch = (300.0 * 20 + row) / (300.0 * 20);      // Background_Main is 300 high
 
@@ -418,7 +487,7 @@ static bool PatchSprite(const Spec& sp, const uint8_t* b, size_t len, Buf& out) 
             ReadPlace(t.body, t.len, p);
             Buf act;
             bool newAct = false;
-            if (p.depth == bgDepth && (p.flags & PF_MATRIX)) {
+            if (!sp.list && p.depth == bgDepth && (p.flags & PF_MATRIX)) {
                 p.m.scale = true;
                 p.m.sy = (int32_t)(p.m.sy * stretch + 0.5);
                 p.m.ty = cy + (int32_t)((p.m.ty - cy) * stretch);
@@ -467,13 +536,14 @@ static bool PatchSprite(const Spec& sp, const uint8_t* b, size_t len, Buf& out) 
         out.put(t.raw, t.rawLen);
         if (t.code == 0) break;
     }
-    return script && clones >= 2;
+    return script && clones >= (sp.list ? 1 : 2);
 }
 
 }  // namespace
 
-// in: a whole uncompressed movie ("UEF" or "FWS"). which: 1 the settings row, 2 the sandbox row. On
-// success *out (malloc) and *outLen hold the patched movie and the result is the rows added (1 | 2).
+// in: a whole uncompressed movie ("UEF" or "FWS"). which: 1 the settings row, 2 the sandbox row, 4 the
+// More from TRG Studios row. On success *out (malloc) and *outLen hold the patched movie and the result
+// is the rows added (1 | 2 | 4).
 int PatchMenuMovie(const uint8_t* in, size_t n, uint8_t** out, size_t* outLen, int which) {
     *out = nullptr;
     *outLen = 0;
@@ -491,7 +561,7 @@ int PatchMenuMovie(const uint8_t* in, size_t n, uint8_t** out, size_t* outLen, i
     int patched = 0;
     TagRef t;
     while (NextTag(in, n, at, t)) {
-        Buf sprite, play;
+        Buf sprite, play, more;
         if (t.code == 39 && (which & 1) && !(patched & 1) && Contains(t.body, t.len, "m_credits") && Contains(t.body, t.len, "m_back") &&
             PatchSprite(kOptions, t.body, t.len, sprite)) {
             Tag(o, 39, sprite);
@@ -500,6 +570,10 @@ int PatchMenuMovie(const uint8_t* in, size_t n, uint8_t** out, size_t* outLen, i
                    Contains(t.body, t.len, "m_continue") && PatchSprite(kPlay, t.body, t.len, play)) {
             Tag(o, 39, play);
             patched |= 2;
+        } else if (t.code == 39 && (which & 4) && !(patched & 4) && Contains(t.body, t.len, "m_dustpedia") && Contains(t.body, t.len, "m_profiles") &&
+                   Contains(t.body, t.len, "onDustpediaButtonClick") && PatchSprite(kMore, t.body, t.len, more)) {
+            Tag(o, 39, more);
+            patched |= 4;
         } else o.put(t.raw, t.rawLen);
         if (t.code == 0) break;
     }

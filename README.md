@@ -56,6 +56,7 @@ An open-source community patch for the PC version of From Dust: controller and 4
 - High DPI support
 - Menus and HUD at the right size at 4K and above
 - Community Patch Settings in Help & Options, to change these settings in the game
+- More from TRG Studios in the main menu: TRG Studios' other game projects, each opening its page on GitHub
 - Skippable intro, videos and cutscenes
 - Offline start without Ubisoft Connect
 - Job queue race condition fix
@@ -126,12 +127,18 @@ Can be disabled with `Sandbox=0`.
 
 The game is a 32-bit program. The larger textures need the 4 GB of address space a "large address aware" exe gets, so `From_Dust.exe` has to carry that flag. The log says whether it does: `[memory] large address aware`. A Steam file check puts back the original exe, without it. Without the flag, the loader stops adding textures when memory runs short.
 
+## More from TRG Studios
+
+The main menu has **More from TRG Studios** between Memory of the Tribe and Exit game. It opens a page with TRG Studios' other game projects: a featured one, a grid of the rest and the TRG Launcher. Choosing one opens its GitHub page in your web browser. It works with a controller (D-pad and A, B to go back), the keyboard (arrows, Enter, Esc) and the mouse.
+
+The pictures are fetched the first time the page opens and kept in `FromDust.CommunityPatch.cache\projects`. For each project the patch uses a SteamGridDB picture where one is chosen, otherwise the first picture of the project's README on GitHub, otherwise the repository's preview image. Pictures from GitHub are checked again at most once a day. Until a picture arrives, the project's initials show. The requests carry nothing but the address of the picture. `[Interface] MoreFromTrg=0` removes the entry.
+
 ## Installation
 
 1. Download the latest release from this repository's Releases page.
 2. Extract the archive into the game folder, next to `From_Dust.exe`.
 
-To uninstall, delete `dinput8.dll`, `FromDust.CommunityPatch.*` and the `FromDust.CommunityPatch.textures` folder.
+To uninstall, delete `dinput8.dll`, `FromDust.CommunityPatch.*` and the `FromDust.CommunityPatch.textures` and `FromDust.CommunityPatch.cache` folders.
 
 ## Compatibility
 

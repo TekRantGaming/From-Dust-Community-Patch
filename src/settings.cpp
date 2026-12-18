@@ -177,6 +177,7 @@ static const Item kItems[] = {
     { 8, K_BOOL, "General", "Log", "Write a log", "Write FromDust.CommunityPatch.log next to the game.", "1", BOOL_ },
     { 8, K_BOOL, "General", "Diagnostics", "Diagnostics", "Add a summary to the log every ten seconds. F10 shows the pointer, F11 switches 30 and 60 FPS.", "0", BOOL_ },
     { 8, K_BOOL, "General", "HangDump", "Save a dump when the game hangs", "After 8 seconds without response. These files can contain your Windows user name.", "0", BOOL_ },
+    { 8, K_BOOL, "Interface", "MoreFromTrg", "More from TRG Studios", "The main menu entry with TRG Studios' other game projects. Takes effect the next time the main menu loads.", "1", BOOL_ },
     { 8, K_BOOL, "Interface", "SettingsMenu", "This page in Help & Options", "Off removes Community Patch Settings from the menu. To bring it back, set SettingsMenu=1 in FromDust.CommunityPatch.ini.", "1", BOOL_ },
 };
 enum { ITEMS = sizeof kItems / sizeof *kItems, VAL = 96 };
@@ -186,7 +187,9 @@ enum { A_TABS, A_ROWS, A_BUTTONS };
 enum { B_BACK, B_DEFAULTS, B_APPLY };
 enum { VISIBLE = 13 };                              // rows in the panel
 
-bool g_enabled, g_open, g_release;                  // release: blocking until everything is let go
+bool g_enabled, g_open, g_release;
+int g_page;                                         // 0 Community Patch Settings, 1 More from TRG Studios
+int g_pfocus, g_pcol;                               // the projects page: 0 featured, 1.. grid, then banner and Back; the grid column                  // release: blocking until everything is let go
 DWORD g_closedAt;
 char g_cur[ITEMS][VAL], g_saved[ITEMS][VAL];
 int g_tab, g_area = A_ROWS, g_row, g_btn = B_APPLY, g_scroll;
@@ -208,6 +211,8 @@ struct View {
     Row rows[VISIBLE];
     bool confirm, padHints;
     int confirmSel, prompts;
+    int page, pfocus;
+    LONG artVersion;
     char help[600], note[120];
 };
 CRITICAL_SECTION g_cs;
@@ -378,7 +383,20 @@ void Capture(int vk) {
     _snprintf(g_cur[i], VAL, "%s", *out ? out : "None");
 }
 
+void PublishView(const View& v);
+void PublishProjects() {
+    View v = {};
+    v.page = 1;
+    v.pfocus = g_pfocus;
+    v.artVersion = ProjectsArtVersion();
+    v.padHints = g_padHints;
+    v.prompts = PadPromptStyle();
+    if (g_noteAt && GetTickCount() - g_noteAt < 5000) _snprintf(v.note, sizeof v.note - 1, "%s", g_note);
+    PublishView(v);
+}
+
 void Publish() {
+    if (g_page == 1) { PublishProjects(); return; }
     View v = {};
     int idx[ITEMS], n = TabItems(g_tab, idx);
     v.tab = g_tab; v.area = g_area; v.row = g_row; v.btn = g_btn; v.scroll = g_scroll; v.total = n;
@@ -419,6 +437,10 @@ void Publish() {
         _snprintf(v.help, sizeof v.help - 1, "%s", h[g_btn]);
     }
     if (g_noteAt && GetTickCount() - g_noteAt < 5000) _snprintf(v.note, sizeof v.note - 1, "%s", g_note);
+    PublishView(v);
+}
+
+void PublishView(const View& v) {
     EnterCriticalSection(&g_cs);
     if (memcmp(&v, &g_view, sizeof v)) {
         g_view = v;
@@ -463,6 +485,7 @@ void Defaults() {
 }
 
 void Back() {
+    if (g_page == 1) { Close(); return; }
     if (Dirty()) { g_confirm = true; g_confirmSel = 0; return; }
     Close();
 }
@@ -485,8 +508,59 @@ void Visible() {
 
 enum Cmd { C_NONE, C_UP, C_DOWN, C_LEFT, C_RIGHT, C_OK, C_BACK, C_PREVTAB, C_NEXTTAB, C_APPLY, C_DEFAULTS };
 
+// ---- the projects page ---------------------------------------------------------------------------
+const char* const kFeaturedLine = "Peter Jackson's King Kong, version 2.0.0, out now";
+const char* const kLauncherUrl = "https://github.com/TekRantGaming/trg-launcher";
+enum { P_COLS = 7 };
+int ProjCount() { int n; ProjectsList(&n); return n - 1; }      // in the grid
+int PBanner() { return ProjCount() + 1; }
+int PBack() { return ProjCount() + 2; }
+int PRows() { return (ProjCount() + P_COLS - 1) / P_COLS; }
+
+void ProjUrl(int f, char* out, size_t n) {
+    int count;
+    const ProjectInfo* p = ProjectsList(&count);
+    if (f >= 0 && f < count) _snprintf(out, n - 1, "https://github.com/%s", p[f].repo);
+    else if (f == PBanner()) _snprintf(out, n - 1, "%s", kLauncherUrl);
+    else *out = 0;
+    out[n - 1] = 0;
+}
+
+void ProjOk(int f) {
+    if (f == PBack()) { Close(); return; }
+    char url[160];
+    ProjUrl(f, url, sizeof url);
+    if (!*url) return;
+    ProjectsOpenUrl(url);
+    Note("Opened in your web browser.");
+}
+
+void ProjDo(Cmd c) {
+    int n = ProjCount(), rows = PRows(), f = g_pfocus;
+    switch (c) {
+    case C_UP:
+        if (f >= 1 && f <= n) f = (f - 1) / P_COLS == 0 ? 0 : f - P_COLS;
+        else if (f == PBanner()) { int i = (rows - 1) * P_COLS + g_pcol; f = (i < n ? i : n - 1) + 1; }
+        else if (f == PBack()) f = PBanner();
+        break;
+    case C_DOWN:
+        if (f == 0) f = 1 + (g_pcol < n ? g_pcol : n - 1);
+        else if (f >= 1 && f <= n) f = f + P_COLS <= n ? f + P_COLS : (f - 1) / P_COLS < rows - 1 ? n : PBanner();
+        else if (f == PBanner()) f = PBack();
+        break;
+    case C_LEFT: if (f > 1 && f <= n) f--; break;
+    case C_RIGHT: if (f >= 1 && f < n) f++; break;
+    case C_OK: ProjOk(f); break;
+    case C_BACK: Close(); break;
+    default: break;
+    }
+    if (f >= 1 && f <= n) g_pcol = (f - 1) % P_COLS;
+    g_pfocus = f;
+}
+
 void Do(Cmd c) {
     if (c == C_NONE) return;
+    if (g_page == 1) { ProjDo(c); return; }
     int idx[ITEMS], n = TabItems(g_tab, idx);
     if (g_capture >= 0) {                                // waiting for a key: B cancels, nothing else
         if (c == C_BACK) g_capture = -1;
@@ -559,6 +633,15 @@ RectF ButtonRect(const Layout& l, int b) {
     float x = b == B_BACK ? -720 : b == B_DEFAULTS ? -120 : 480;
     return { l.X(x), l.Y(962), l.X(x + 240), l.Y(1016) };
 }
+// the projects page
+RectF PFeatured(const Layout& l) { return { l.X(-720), l.Y(166), l.X(720), l.Y(406) }; }
+RectF PFeaturedPic(const Layout& l) { return { l.X(-700), l.Y(186), l.X(-500), l.Y(386) }; }
+RectF PTilePic(const Layout& l, int i) {
+    float x = -720 + (i % P_COLS) * 208.0f, y = 436 + (i / P_COLS) * 192.0f;
+    return { l.X(x), l.Y(y), l.X(x + 192), l.Y(y + 108) };
+}
+RectF PTile(const Layout& l, int i) { RectF r = PTilePic(l, i); r.y1 += 74 * l.s; return r; }
+RectF PBannerRect(const Layout& l) { return { l.X(-720), l.Y(832), l.X(720), l.Y(914) }; }
 RectF ConfirmButton(const Layout& l, int k) { float x = k == 0 ? -250 : 30; return { l.X(x), l.Y(588), l.X(x + 220), l.Y(640) }; }
 
 // ---- input -------------------------------------------------------------------------------------------
@@ -605,6 +688,18 @@ void HandleMouse() {
     g_mousePrev = down;
     if (!moved && !click) return;
     if (click) g_padHints = false;
+    if (g_page == 1) {
+        int n = ProjCount(), hit = -1;
+        if (PFeatured(l).in(x, y)) hit = 0;
+        for (int i = 0; i < n; i++) if (PTile(l, i).in(x, y)) hit = i + 1;
+        if (PBannerRect(l).in(x, y)) hit = PBanner();
+        if (ButtonRect(l, B_BACK).in(x, y)) hit = PBack();
+        if (hit < 0) return;
+        g_pfocus = hit;
+        if (hit >= 1 && hit <= n) g_pcol = (hit - 1) % P_COLS;
+        if (click) ProjOk(hit);
+        return;
+    }
     if (g_capture >= 0) {                               // waiting for a key: a click cancels
         if (click) g_capture = -1;
         return;
@@ -760,6 +855,43 @@ struct Canvas {
             }
         }
     }
+    // A picture filling r (cropped to its shape), bilinear, with rounded corners. s: premultiplied BGRA.
+    void Image(RectF r, const uint32_t* s, int sw, int sh, float rad) {
+        float rw = r.x1 - r.x0, rh = r.y1 - r.y0;
+        if (rw <= 0 || rh <= 0 || sw < 1 || sh < 1) return;
+        float k = fmaxf(rw / sw, rh / sh), ox = (sw - rw / k) * 0.5f, oy = (sh - rh / k) * 0.5f;
+        int x0 = (int)floorf(r.x0), x1 = (int)ceilf(r.x1), y0 = (int)floorf(r.y0), y1 = (int)ceilf(r.y1);
+        if (x0 < 0) x0 = 0;
+        if (y0 < 0) y0 = 0;
+        if (x1 > w) x1 = w;
+        if (y1 > h) y1 = h;
+        for (int y = y0; y < y1; y++) {
+            float fy = y + 0.5f, dy = fy < r.y0 + rad ? r.y0 + rad - fy : fy > r.y1 - rad ? fy - (r.y1 - rad) : 0;
+            float ey = fminf(fminf(fy - r.y0 + 0.5f, r.y1 - fy + 0.5f), 1.f);
+            float v = (fy - r.y0) / k + oy - 0.5f;
+            int v0 = (int)floorf(v);
+            float fv = v - v0;
+            int va = v0 < 0 ? 0 : v0 >= sh ? sh - 1 : v0, vb = v0 + 1 < 0 ? 0 : v0 + 1 >= sh ? sh - 1 : v0 + 1;
+            for (int x = x0; x < x1; x++) {
+                float fx = x + 0.5f, dx = fx < r.x0 + rad ? r.x0 + rad - fx : fx > r.x1 - rad ? fx - (r.x1 - rad) : 0;
+                float cov = fminf(fminf(fx - r.x0 + 0.5f, r.x1 - fx + 0.5f), 1.f) * ey;
+                if (dx > 0 && dy > 0) cov = fminf(cov, rad + 0.5f - sqrtf(dx * dx + dy * dy));
+                if (cov <= 0) continue;
+                float u = (fx - r.x0) / k + ox - 0.5f;
+                int u0 = (int)floorf(u);
+                float fu = u - u0;
+                int ua = u0 < 0 ? 0 : u0 >= sw ? sw - 1 : u0, ub = u0 + 1 < 0 ? 0 : u0 + 1 >= sw ? sw - 1 : u0 + 1;
+                uint32_t p00 = s[va * sw + ua], p01 = s[va * sw + ub], p10 = s[vb * sw + ua], p11 = s[vb * sw + ub], c = 0;
+                for (int sh_ = 0; sh_ < 32; sh_ += 8) {
+                    float a = ((p00 >> sh_) & 255) * (1 - fu) + ((p01 >> sh_) & 255) * fu;
+                    float b = ((p10 >> sh_) & 255) * (1 - fu) + ((p11 >> sh_) & 255) * fu;
+                    int q = (int)(a * (1 - fv) + b * fv + 0.5f);
+                    c |= (uint32_t)(q > 255 ? 255 : q) << sh_;
+                }
+                px[y * w + x] = Over(c, px[y * w + x], (int)(fminf(cov, 1.f) * 256));
+            }
+        }
+    }
     void Triangle(float ax, float ay, float bx, float by, float cx, float cy, uint32_t c) {
         int x0 = (int)floorf(fminf(ax, fminf(bx, cx))), x1 = (int)ceilf(fmaxf(ax, fmaxf(bx, cx)));
         int y0 = (int)floorf(fminf(ay, fminf(by, cy))), y1 = (int)ceilf(fmaxf(ay, fmaxf(by, cy)));
@@ -864,7 +996,76 @@ void Button(Canvas& cv, const Layout& l, RectF r, const char* label, bool focus)
          focus ? Canvas::Pm(255, 255, 255, 1) : Canvas::Pm(205, 205, 205, 1), 1);
 }
 
+// A project's picture, or its initials on a coloured tile until the picture arrives.
+void ProjPicture(Canvas& cv, RectF r, int i, float rad, float initialsSize) {
+    const uint32_t* px;
+    int w, h;
+    if (ProjectsArt(i, &px, &w, &h)) { cv.Image(r, px, w, h, rad); return; }
+    static const int pal[][3] = { { 64, 98, 158 }, { 150, 74, 60 }, { 62, 122, 92 }, { 128, 86, 150 }, { 160, 118, 48 }, { 56, 120, 130 }, { 140, 64, 104 }, { 90, 100, 112 } };
+    const int* c = pal[i % 8];
+    cv.RoundRect(r, rad, Canvas::Pm(c[0], c[1], c[2], 1));
+    int n;
+    const ProjectInfo* p = ProjectsList(&n);
+    Text(cv, p[i].initials, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, initialsSize, FW_BOLD, Canvas::Pm(255, 255, 255, 0.92f), 1);
+}
+
+void RenderProjects(const View& v, Canvas& cv) {
+    Layout l;
+    l.init(cv.w, cv.h);
+    const float s = l.s;
+    const uint32_t white = Canvas::Pm(255, 255, 255, 1), grey = Canvas::Pm(190, 190, 190, 1), dim = Canvas::Pm(140, 140, 140, 1);
+    const uint32_t gold = Canvas::Pm(255, 200, 96, 1);
+    int n;
+    const ProjectInfo* p = ProjectsList(&n);
+    cv.Fill(Canvas::Pm(4, 6, 10, 0.92f));
+    Text(cv, "More from TRG Studios", l.X(0), l.Y(74), 60 * s, FW_SEMIBOLD, white, 1);
+    Text(cv, "Open-source game projects by TRG Studios. Choose one to open its page on GitHub.", l.X(0), l.Y(126), 24 * s, FW_NORMAL, grey, 1);
+    auto outline = [&](RectF r, float rad) { cv.RoundRect({ r.x0 - 5 * s, r.y0 - 5 * s, r.x1 + 5 * s, r.y1 + 5 * s }, rad + 5 * s, gold); };
+    ProjectsArtLock();
+
+    RectF card = PFeatured(l);                        // featured
+    if (v.pfocus == 0) outline(card, 22 * s);
+    cv.RoundRect(card, 22 * s, Canvas::Pm(22, 24, 30, 1));
+    ProjPicture(cv, PFeaturedPic(l), 0, 14 * s, 64 * s);
+    Text(cv, "FEATURED", l.X(-470), l.Y(222), 22 * s, FW_SEMIBOLD, gold, 0);
+    Text(cv, p[0].name, l.X(-470), l.Y(272), 46 * s, FW_SEMIBOLD, white, 0);
+    Text(cv, kFeaturedLine, l.X(-470), l.Y(324), 27 * s, FW_NORMAL, grey, 0);
+    const char* ok = !v.padHints ? "Enter" : v.prompts == PROMPTS_PLAYSTATION ? "Cross" : "A";
+    char view[48];
+    _snprintf(view, sizeof view - 1, "%s:  View on GitHub", ok);
+    view[sizeof view - 1] = 0;
+    Text(cv, view, l.X(-470), l.Y(370), 22 * s, FW_NORMAL, v.pfocus == 0 ? white : dim, 0);
+
+    for (int i = 0; i + 1 < n; i++) {                 // the grid
+        RectF pic = PTilePic(l, i);
+        bool focus = v.pfocus == i + 1;
+        if (focus) outline(pic, 12 * s);
+        ProjPicture(cv, pic, i + 1, 12 * s, 40 * s);
+        Text(cv, p[i + 1].name, (pic.x0 + pic.x1) / 2, pic.y1 + 20 * s, 19 * s, focus ? FW_SEMIBOLD : FW_NORMAL, focus ? white : grey, 1, 196 * s);
+    }
+
+    RectF ban = PBannerRect(l);                       // TRG Launcher
+    if (v.pfocus == PBanner()) outline(ban, 18 * s);
+    cv.RoundRect(ban, 18 * s, Canvas::Pm(22, 24, 30, 1));
+    Text(cv, "TRG Launcher", l.X(-690), l.Y(859), 32 * s, FW_SEMIBOLD, white, 0);
+    Text(cv, "Free for anyone to use in their own projects", l.X(-690), l.Y(892), 22 * s, FW_NORMAL, grey, 0);
+    Text(cv, "github.com/TekRantGaming/trg-launcher", l.X(690), l.Y(873), 24 * s, FW_NORMAL, v.pfocus == PBanner() ? gold : grey, 2);
+    ProjectsArtUnlock();
+
+    char url[160];
+    ProjUrl(v.pfocus, url, sizeof url);
+    if (v.note[0]) Text(cv, v.note, l.X(0), l.Y(942), 23 * s, FW_SEMIBOLD, gold, 1);
+    else if (*url) Text(cv, url + 8, l.X(0), l.Y(942), 22 * s, FW_NORMAL, dim, 1);
+    Button(cv, l, ButtonRect(l, B_BACK), "Back", v.pfocus == PBack());
+    const char* hint;
+    if (!v.padHints) hint = "Arrows: choose      Enter: view on GitHub      Esc: back";
+    else if (v.prompts == PROMPTS_PLAYSTATION) hint = "D-pad: choose      Cross: view on GitHub      Circle: back";
+    else hint = "D-pad: choose      A: view on GitHub      B: back";
+    Text(cv, hint, l.X(0), l.Y(1050), 20 * s, FW_NORMAL, dim, 1);
+}
+
 void Render(const View& v, Canvas& cv) {
+    if (v.page == 1) { RenderProjects(v, cv); return; }
     Layout l;
     l.init(cv.w, cv.h);
     const float s = l.s;
@@ -1049,7 +1250,7 @@ void Draw(IDirect3DDevice9* d) {
 // ---- interface -------------------------------------------------------------------------------------
 void SettingsInit() {
     InitializeCriticalSection(&g_cs);
-    g_enabled = IniInt("Interface", "SettingsMenu", 1) != 0;
+    g_enabled = IniInt("Interface", "SettingsMenu", 1) != 0 || IniInt("Interface", "MoreFromTrg", 1) != 0;
     if (!g_enabled) return;
     ChooseFont();
     HMODULE exe = GetModuleHandleA(nullptr);
@@ -1077,14 +1278,7 @@ void SettingsHookInput(void* di) {
     });
 }
 
-void SettingsOpen() {
-    if (!g_enabled || g_open) return;
-    for (int i = 0; i < ITEMS; i++) { Read(i, g_cur[i]); strcpy(g_saved[i], g_cur[i]); }
-    g_tab = 0;
-    g_area = A_ROWS;
-    g_row = g_scroll = 0;
-    g_btn = B_APPLY;
-    g_confirm = false;
+static void OpenCommon() {
     g_noteAt = 0;
     g_nKeys = 0;
     g_wheel = 0;
@@ -1097,9 +1291,30 @@ void SettingsOpen() {
     g_mousePrev = true;
     g_padHints = PadLast() != nullptr && KbmMode() != 1;
     if (!oCursorPos || !oCursorPos(&g_frozen)) g_frozen = {};
+    g_confirm = false;
     g_open = true;
     g_release = false;
     Publish();
+}
+
+void ProjectsOpen() {
+    if (!g_enabled || g_open) return;
+    g_page = 1;
+    g_pfocus = 0;
+    g_pcol = 0;
+    ProjectsArtStart();
+    OpenCommon();
+}
+
+void SettingsOpen() {
+    if (!g_enabled || g_open) return;
+    g_page = 0;
+    for (int i = 0; i < ITEMS; i++) { Read(i, g_cur[i]); strcpy(g_saved[i], g_cur[i]); }
+    g_tab = 0;
+    g_area = A_ROWS;
+    g_row = g_scroll = 0;
+    g_btn = B_APPLY;
+    OpenCommon();
 }
 
 bool SettingsActive() { return g_open; }

@@ -1,5 +1,6 @@
 // Community Patch Settings: an entry in the main menu's Help & Options box, and the page it opens.
 // Sandbox: an entry in the Play box that opens the challenge menu with every map (freeplay.cpp).
+// More from TRG Studios: an entry in the top-level list that opens the projects page (projects.cpp).
 //
 // The menus are Flash movies. The main menu (map_launcher_16_by_9/16_by_10/4_by_3.feu) is patched in
 // memory as the player receives it (exe 775990: handle, level, 0, data, size), so the game's files
@@ -13,7 +14,8 @@ int FixPadLabels(const uint8_t* in, size_t n, uint8_t** out, size_t* outLen);
 extern const char* const kPatchButton;
 extern const char* const kSandboxButton;
 extern const char* const kChallengeButton;
-static int g_rows;                                        // 1 settings, 2 sandbox
+extern const char* const kMoreButton;
+static int g_rows;                                        // 1 settings, 2 sandbox, 4 more from TRG Studios
 
 static uint32_t Crc(const uint8_t* p, size_t n) {
     uint32_t c = ~0u;
@@ -40,8 +42,8 @@ static int __cdecl hStream(void* h, uintptr_t level, uintptr_t zero, const uint8
         size_t n;
         int added = g_rows ? PatchMenuMovie(data, size, &out, &n, g_rows) : 0;
         if (added)
-            Log("[menu] main menu movie %08x patched (%d -> %u bytes):%s%s", crc, size, (unsigned)n,
-                added & 1 ? " Community Patch Settings" : "", added & 2 ? " Sandbox" : "");
+            Log("[menu] main menu movie %08x patched (%d -> %u bytes):%s%s%s", crc, size, (unsigned)n,
+                added & 1 ? " Community Patch Settings" : "", added & 2 ? " Sandbox" : "", added & 4 ? " More from TRG Studios" : "");
         else if (FixPadLabels(data, size, &out, &n))
             Log("[menu] Control settings movie %08x: PlayStation pad labels fixed", crc);
         else return;
@@ -66,11 +68,16 @@ static void __fastcall hItem(uintptr_t self, void* edx, WStr* name, WStr* action
     int ours = 0;
     Guard([&] {
         if (name && action && name->s && action->s && !wcscmp(action->s, L"activate"))
-            ours = Is(name->s, kPatchButton) ? 1 : Is(name->s, kSandboxButton) ? 2 : Is(name->s, kChallengeButton) ? 3 : 0;
+            ours = Is(name->s, kPatchButton) ? 1 : Is(name->s, kSandboxButton) ? 2 : Is(name->s, kChallengeButton) ? 3 : Is(name->s, kMoreButton) ? 4 : 0;
     });
     if (ours == 1) {
         Log("[menu] Community Patch Settings opened");
         SettingsOpen();
+        return;
+    }
+    if (ours == 4) {
+        Log("[menu] More from TRG Studios opened");
+        ProjectsOpen();
         return;
     }
     if (ours) {                                       // the challenge menu opens next and asks for its list
@@ -82,7 +89,7 @@ static void __fastcall hItem(uintptr_t self, void* edx, WStr* name, WStr* action
 }
 
 void MenuInit() {
-    g_rows = (IniInt("Interface", "SettingsMenu", 1) ? 1 : 0) | (FreeplayOn() ? 2 : 0);
+    g_rows = (IniInt("Interface", "SettingsMenu", 1) ? 1 : 0) | (FreeplayOn() ? 2 : 0) | (IniInt("Interface", "MoreFromTrg", 1) ? 4 : 0);
     if (!(g_rows & 1)) Log("[menu] settings menu off");
     oStream = (StreamT)Hook("movie stream", 0x775990, "51 8b 44 24 08 53 85 c0", 5, (void*)hStream);
 }
