@@ -92,7 +92,7 @@ static const Opt kFov[] = { { "0", "Original (69 degrees)" }, { "75", "75 degree
 static const Opt kUpscaler[] = { { "0", "Off" }, { "1", "AMD FSR 1" }, { "2", "NVIDIA NIS" } };
 static const Opt kUpscaleMode[] = { { "0", "Native (100%, sharpening only)" }, { "1", "Quality (67%)" }, { "2", "Balanced (59%)" },
                                     { "3", "Performance (50%)" }, { "4", "Ultra performance (33%)" } };
-static const Opt kOffline[] = { { "1", "When saved games work offline" }, { "2", "Always" }, { "0", "Never" } };
+static const Opt kOffline[] = { { "2", "Always" }, { "1", "When saved games work offline" }, { "0", "Never" } };
 #define LIST(o) o, (int)(sizeof o / sizeof *o), 0, 0, 0, nullptr, nullptr
 #define NUM(lo, hi, step, show, store) nullptr, 0, lo, hi, step, show, store
 #define BOOL_ nullptr, 0, 0, 0, 0, nullptr, nullptr
@@ -171,7 +171,7 @@ static const Item kItems[] = {
     { 8, K_BOOL, "Editor", "UnlockMaps", "Unlock all maps", "Every story map and challenge available in the menus. Your progress is not changed.", "0", BOOL_ },
     { 8, K_BOOL, "Editor", "EditorKeys", "World editing keys", "Number pad keys change the world at the cursor, on any map (experimental).", "0", BOOL_ },
     { 8, K_BOOL, "Editor", "RaiseLimits", "Raise limits", "Allow more of each with the world editing keys.", "1", BOOL_ },
-    { 8, K_LIST, "General", "Offline", "Start without Ubisoft Connect", "Always: if your saved games are only online, the game warns that you start from the beginning.", "1", LIST(kOffline) },
+    { 8, K_LIST, "General", "Offline", "Start without Ubisoft Connect", "Always: Ubisoft Connect is never needed. Saved games kept only in Ubisoft's cloud are not loaded: to get them, choose When saved games work offline and sign in once.", "2", LIST(kOffline) },
     { 8, K_BOOL, "General", "PerformanceCores", "Fast cores only", "On processors with fast and slow cores, use only the fast ones (if there are at least four).", "1", BOOL_ },
     { 8, K_BOOL, "General", "WorkerPriority", "Normal thread priority", "Run the simulation's threads at normal priority instead of below normal.", "1", BOOL_ },
     { 8, K_BOOL, "General", "Log", "Write a log", "Write FromDust.CommunityPatch.log next to the game.", "1", BOOL_ },

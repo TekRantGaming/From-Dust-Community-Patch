@@ -6,7 +6,7 @@
 set -e
 cd "$(dirname "$0")"
 B=${CLANG_BIN:+$CLANG_BIN/}
-V=$(sed -n 's/#define VERSION "\(.*\)"/\1/p' src/version.h)
+V=$(tr -d '\r' < src/version.h | sed -n 's/#define VERSION "\(.*\)"/\1/p')
 HUD_BIN=${HUD_BIN:-../work/prompts/out/FromDust.CommunityPatch.prompts-hud.bin}
 [ -f build/dinput8.dll ] || { echo "run build-clang.sh first"; exit 1; }
 [ -f "$HUD_BIN" ] || { echo "HUD_BIN not found: $HUD_BIN"; exit 1; }
@@ -40,6 +40,7 @@ Z=build/zip
 rm -rf "$Z" && mkdir -p "$Z/Game files"
 cp "$P"/* "$Z/Game files/"
 cp installer/HOW-TO-INSTALL.txt "$Z/HOW TO INSTALL.txt"
-rm -f "build/release/FromDust.CommunityPatch-$V.zip"
-(cd "$Z" && powershell -NoProfile -Command "Compress-Archive -Path '*' -DestinationPath '../release/FromDust.CommunityPatch-$V.zip' -Force")
+# Python's zipfile writes "/" between folders. PowerShell's Compress-Archive writes "\\", which Linux and macOS
+# tools take as part of the file name (every file came out as "Game files\\dinput8.dll").
+"${PYTHON:-python}" -I tools/installer/make_zip.py "$Z" "build/release/FromDust.CommunityPatch-$V.zip"
 echo "built build/release/FromDust.CommunityPatch-$V.zip"

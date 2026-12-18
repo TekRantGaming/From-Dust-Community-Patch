@@ -10,6 +10,7 @@ dist/
 *.csv
 *.bin
 !data/FromDust.CommunityPatch.esrgan.bin
+!installer/linux/font.bin
 save-backup/
 
 # derived from the game's own files

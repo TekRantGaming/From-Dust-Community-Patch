@@ -58,7 +58,7 @@ An open-source community patch for the PC version of From Dust: controller and 4
 - Community Patch Settings in Help & Options, to change these settings in the game
 - More from TRG Studios in the main menu: TRG Studios' other game projects, each opening its page on GitHub
 - Skippable intro, videos and cutscenes
-- Offline start without Ubisoft Connect
+- Starts without Ubisoft Connect, also on a new install or a new Linux (Proton) prefix: you never need to sign in (`[General] Offline=2`). To bring saved games over from Ubisoft's cloud, set `Offline=1` and sign in once.
 - Job queue race condition fix
 
 **Extras**

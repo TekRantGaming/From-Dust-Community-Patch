@@ -131,7 +131,16 @@ std::string ReadText(const std::wstring& path, size_t cap = 4 << 20) {
     return s;
 }
 
-// The "path" entries of steamapps\libraryfolders.vdf (backslashes are written doubled).
+// Under Wine (Proton, Lutris, Bottles), Z: is the Linux file system's root.
+bool UnderWine() { return GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr; }
+std::wstring FromUnix(const std::wstring& p) {
+    std::wstring r = L"Z:" + p;
+    for (auto& c : r) if (c == L'/') c = L'\\';
+    return r;
+}
+
+// The "path" entries of steamapps\libraryfolders.vdf (backslashes are written doubled; on Linux, a
+// Linux path).
 std::vector<std::wstring> SteamLibraries(const std::wstring& root) {
     std::vector<std::wstring> out = { root };
     std::string vdf = ReadText(Join(root, L"steamapps\\libraryfolders.vdf"));
@@ -144,18 +153,32 @@ std::vector<std::wstring> SteamLibraries(const std::wstring& root) {
             if (vdf[b] == '\\' && b + 1 < vdf.size()) b++;
             v += vdf[b];
         }
-        if (!v.empty()) out.push_back(Utf16(v));
+        if (!v.empty()) out.push_back(v[0] == '/' ? FromUnix(Utf16(v)) : Utf16(v));
     }
     return out;
 }
 
 std::vector<Install> Detect() {
     std::vector<Install> found;
+    // One game seen through several paths (links: on Linux /home and /var/home, ~/.steam/steam and
+    // ~/.local/share/Steam) is one: the same file on the same volume.
+    std::vector<uint64_t> ids;
+    auto fileId = [](const std::wstring& path) -> uint64_t {
+        HANDLE h = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (h == INVALID_HANDLE_VALUE) return 0;
+        BY_HANDLE_FILE_INFORMATION fi;
+        uint64_t id = GetFileInformationByHandle(h, &fi) ? ((uint64_t)fi.nFileIndexHigh << 32 | fi.nFileIndexLow) ^ ((uint64_t)fi.dwVolumeSerialNumber << 40) : 0;
+        CloseHandle(h);
+        return id;
+    };
     auto add = [&](const wchar_t* kind, std::wstring dir) {
         if (dir.empty()) return;
         dir = Norm(dir);
         if (!Exists(Join(dir, kExe))) return;
         for (auto& f : found) if (Lower(f.dir) == Lower(dir)) return;
+        uint64_t id = fileId(Join(dir, kExe));
+        if (id && std::find(ids.begin(), ids.end(), id) != ids.end()) return;
+        ids.push_back(id);
         found.push_back({ kind, dir, PatchVersion(Join(dir, L"dinput8.dll")) });
     };
     std::vector<std::wstring> steam;
@@ -164,6 +187,18 @@ std::vector<Install> Detect() {
         steam.push_back(RegString(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath"));
         steam.push_back(RegString(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Valve\\Steam", L"InstallPath", KEY_WOW64_32KEY));
         steam.push_back(RegString(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Valve\\Steam", L"InstallPath", KEY_WOW64_64KEY));
+    }
+    // Run on Linux through Wine: the Linux Steam in the home folder (native, Flatpak, Snap). Wine gives the
+    // home folder as WINEHOMEDIR ("\\??\\Z:\\home\\name"); HOME, when it is passed on, is the Linux path.
+    if (!g_noRegistry && UnderWine()) {
+        wchar_t buf[MAX_PATH] = {};
+        std::wstring home;
+        if (GetEnvironmentVariableW(L"WINEHOMEDIR", buf, MAX_PATH)) home = wcsncmp(buf, L"\\??\\", 4) ? buf : buf + 4;
+        else if (GetEnvironmentVariableW(L"HOME", buf, MAX_PATH) && buf[0] == L'/') home = FromUnix(buf);
+        if (!home.empty())
+            for (const wchar_t* sub : { L"\\.local\\share\\Steam", L"\\.steam\\steam", L"\\.var\\app\\com.valvesoftware.Steam\\.local\\share\\Steam",
+                                        L"\\.var\\app\\com.valvesoftware.Steam\\data\\Steam", L"\\snap\\steam\\common\\.local\\share\\Steam" })
+                steam.push_back(home + sub);
     }
     for (auto& root : steam)
         if (!root.empty())
@@ -460,14 +495,21 @@ struct Canvas {
 wchar_t g_face[32] = L"Segoe UI";
 int CALLBACK FontFound(const LOGFONTW*, const TEXTMETRICW*, DWORD, LPARAM p) { *(bool*)p = true; return 0; }
 void ChooseFace() {
+    // Bahnschrift on Windows 10 and 11. Under Wine (Linux, through Proton) the Windows faces can be listed yet
+    // drawn with a serif stand-in; Proton's Arial is a real sans (Liberation Sans).
     HDC dc = GetDC(nullptr);
-    LOGFONTW lf = {};
-    lf.lfCharSet = DEFAULT_CHARSET;
-    wcscpy(lf.lfFaceName, L"Bahnschrift");
-    bool found = false;
-    EnumFontFamiliesExW(dc, &lf, FontFound, (LPARAM)&found, 0);
+    static const wchar_t* const windows[] = { L"Bahnschrift", L"Segoe UI", L"Tahoma", L"Arial" };
+    static const wchar_t* const wine[] = { L"Arial", L"Liberation Sans", L"Tahoma" };
+    bool w = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
+    for (const wchar_t* face : w ? std::vector<const wchar_t*>(wine, wine + 3) : std::vector<const wchar_t*>(windows, windows + 4)) {
+        LOGFONTW lf = {};
+        lf.lfCharSet = DEFAULT_CHARSET;
+        wcscpy(lf.lfFaceName, face);
+        bool found = false;
+        EnumFontFamiliesExW(dc, &lf, FontFound, (LPARAM)&found, 0);
+        if (found) { wcscpy(g_face, face); break; }
+    }
     ReleaseDC(nullptr, dc);
-    if (found) wcscpy(g_face, L"Bahnschrift");
 }
 
 // Text through GDI, white on black, laid on the canvas in its colour. align 0 left, 1 centre, 2 right;
@@ -484,7 +526,7 @@ float Text(Canvas& cv, const std::wstring& s, float x, float y, float size, int 
     UINT fmt = DT_NOPREFIX | (wrap > 0 ? DT_WORDBREAK : DT_SINGLELINE) | (align == 1 ? DT_CENTER : align == 2 ? DT_RIGHT : DT_LEFT);
     DrawTextW(dc, s.c_str(), (int)s.size(), &rc, fmt | DT_CALCRECT);
     int extra = spacing && wrap <= 0 ? (int)(s.size() * spacing) : 0;     // DrawText's measure leaves out the spacing
-    int tw = rc.right + extra + 4, th = rc.bottom + 2;
+    int tw = rc.right + extra + 4 + (int)(size * 0.3f), th = rc.bottom + 2;      // room for overhangs the measure leaves out
     float drawn = (float)(rc.right + extra);
     if (wrap > 0) tw = (int)wrap + 4;
     BITMAPINFO bi = {};
@@ -587,6 +629,14 @@ RectF PrimaryRect(const L& l) { return l.R(686, 562, 936, 612); }
 RectF SecondaryRect(const L& l) { return l.R(466, 562, 666, 612); }
 RectF UninstallRect(const L& l) { return l.R(64, 562, 284, 612); }
 
+// A folder as its owner knows it: on Linux (through Wine) Z:\home\... is /home/...
+std::wstring Shown(const std::wstring& dir) {
+    if (dir.size() < 3 || towlower(dir[0]) != L'z' || dir[1] != L':' || dir[2] != L'\\' || !UnderWine()) return dir;
+    std::wstring r = dir.substr(2);
+    for (auto& c : r) if (c == L'\\') c = L'/';
+    return r;
+}
+
 bool SelHasPatch() { return g_sel >= 0 && g_sel < (int)g_installs.size() && !g_installs[g_sel].version.empty(); }
 std::wstring PrimaryLabel() {
     if (g_screen == S_DONE) return g_uninstalling ? L"Close" : L"Play From Dust";
@@ -642,7 +692,7 @@ void Render(Canvas& cv) {
             float my = (r.y0 + r.y1) / 2;
             Mark(cv, r.x0 + 30 * s, my, 11 * s, sel ? kGold : kDim, sel);
             Text(cv, in.kind, r.x0 + 58 * s, my - 11 * s, 23 * s, FW_SEMIBOLD, sel ? kWhite : kGrey, 0);
-            Text(cv, in.dir, r.x0 + 58 * s, my + 14 * s, 17 * s, FW_NORMAL, sel ? kGrey : kDim, 0);
+            Text(cv, Shown(in.dir), r.x0 + 58 * s, my + 14 * s, 17 * s, FW_NORMAL, sel ? kGrey : kDim, 0);
             std::wstring st = in.version.empty() ? L"Not installed" : L"Patch " + in.version + L" installed";
             Text(cv, st, r.x1 - 20 * s, my, 19 * s, FW_NORMAL, in.version.empty() ? kDim : kSand, 2);
         }
@@ -667,7 +717,7 @@ void Render(Canvas& cv) {
         Button(cv, l, PrimaryRect(l), PrimaryLabel(), g_hover == H_PRIMARY, true, g_sel >= 0);
     } else if (g_screen == S_WORK) {
         Text(cv, g_uninstalling ? L"Removing the patch" : L"Installing the patch", l.X(500), l.X(300), 34 * s, FW_SEMIBOLD, kWhite, 1);
-        Text(cv, g_doneDir, l.X(500), l.X(344), 18 * s, FW_NORMAL, kDim, 1);
+        Text(cv, Shown(g_doneDir), l.X(500), l.X(344), 18 * s, FW_NORMAL, kDim, 1);
         RectF bar = l.R(150, 392, 850, 424);
         cv.RoundRect(bar, 16 * s, Canvas::Pm(255, 255, 255, 0.10f));
         float p = g_progress < 0 ? 0 : g_progress > 1 ? 1 : g_progress, wd = (bar.x1 - bar.x0) * p;
@@ -682,7 +732,7 @@ void Render(Canvas& cv) {
             cv.Line(mx - 4 * s, my + 12 * s, mx + 16 * s, my - 12 * s, 4 * s, kGold);
         }
         Text(cv, g_uninstalling ? L"The patch is removed" : L"The patch is installed", l.X(500), l.X(340), 36 * s, FW_SEMIBOLD, kWhite, 1);
-        Text(cv, g_doneDir, l.X(500), l.X(380), 18 * s, FW_NORMAL, kDim, 1);
+        Text(cv, Shown(g_doneDir), l.X(500), l.X(380), 18 * s, FW_NORMAL, kDim, 1);
         if (!g_uninstalling) {
             Text(cv, L"Start the game. Its settings are in Help & Options > Community Patch Settings.", l.X(500), l.X(428), 20 * s, FW_NORMAL, kGrey, 1);
             Text(cv, L"For sharper textures, build them there under Textures. It uses your graphics card and takes a few minutes.", l.X(500), l.X(462), 18 * s, FW_NORMAL, kDim, 1, 820 * s);
@@ -997,6 +1047,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     typedef UINT(WINAPI * DpiWnd)(HWND);
     MONITORINFO mi = { sizeof mi };
     GetMonitorInfoW(mon, &mi);
+    // Within the screen, whatever its scaling says (Wine on a 185 % desktop gave a window taller than it).
+    auto fit = [&](float sc) { return fminf(sc, fminf((mi.rcWork.right - mi.rcWork.left) * 0.94f / W, (mi.rcWork.bottom - mi.rcWork.top) * 0.94f / H)); };
+    g_scale = fit(g_scale);
     int ww = (int)(W * g_scale), wh = (int)(H * g_scale);
     int x = (mi.rcWork.left + mi.rcWork.right - ww) / 2, y = (mi.rcWork.top + mi.rcWork.bottom - wh) / 2;
 
@@ -1017,7 +1070,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     UINT dpi = 0;
     if (auto f = (DpiWnd)GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForWindow")) dpi = f(g_wnd);
     if (dpi && fabsf(dpi / 96.f - g_scale) > 0.01f) {
-        g_scale = dpi / 96.f;
+        g_scale = fit(dpi / 96.f);
         ww = (int)(W * g_scale); wh = (int)(H * g_scale);
         SetWindowPos(g_wnd, nullptr, x, y, ww, wh, SWP_NOZORDER);
     }

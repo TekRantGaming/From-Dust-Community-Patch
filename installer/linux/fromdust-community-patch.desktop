@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=From Dust Community Patch
+Comment=Install the From Dust Community Patch by TRG
+Exec=AppRun
+Icon=fromdust-community-patch
+Categories=Game;
+Terminal=false

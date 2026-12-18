@@ -130,19 +130,27 @@ void* HookIAT(HMODULE mod, const char* dll, const char* fn, void* to) {
 
 // ---- offline start ----------------------------------------------------------------
 // WinMain keeps the -offline switch in 921510 and whether the Documents folder has a local profile
-// in 921511. Without a profile, starting offline could leave cloud saves behind, and the game asks.
-// Replaces cmp byte ptr [921510], 1.
+// in 921511 (read nowhere else). Offline without a profile, the game warns that saved games only in
+// Ubisoft's cloud are left behind and asks whether to go on; No quits. Replaces
+// cmp byte ptr [921510], 1 / jne 4134e4, the test before that question:
+//   Offline=1  offline when there is a local profile, so the question never comes up
+//   Offline=2  always offline, and the question is skipped: the flags say "not equal", so the jne goes
+//              to 4134e4, which sees the switch set and carries on offline. A new install (a new Proton
+//              prefix on Linux) starts with no profile, and Ubisoft Connect is never needed.
 static int g_always;
 static __declspec(naked) void OfflineStub() {
     __asm {
         cmp g_always, 0
-        jne enable
+        jne always
         cmp byte ptr ds:[0x921511], 0
         je done
-    enable:
         mov byte ptr ds:[0x921510], 1
     done:
         cmp byte ptr ds:[0x921510], 1
+        ret
+    always:
+        mov byte ptr ds:[0x921510], 1
+        cmp byte ptr ds:[0x921510], 0
         ret
     }
 }
@@ -254,7 +262,7 @@ int IniKeys(const char* section, const char* key, const char* def, int* out, int
     return n;
 }
 static void LoadConfig() {
-    cfg.offline = IniInt("General", "Offline", 1);
+    cfg.offline = IniInt("General", "Offline", 2);
     cfg.debug = IniInt("General", "Diagnostics", 0);
     cfg.skipVideos = IniInt("Cutscenes", "SkipVideos", 1);
     cfg.skipCinematics = IniInt("Cutscenes", "SkipCinematics", 1);
