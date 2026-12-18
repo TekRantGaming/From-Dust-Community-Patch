@@ -27,6 +27,7 @@
 namespace {
 
 const ProjectInfo kProjects[] = {
+    { "1943 Reborn", "TekRantGaming/Battlefield-1943-Reborn", "1943", "https://cdn2.steamgriddb.com/grid/1298349153e82f14d0794612be3be40c.png" },
     { "King Kong Remastered", "TekRantGaming/king-kong-recompiled", "KK", "https://cdn2.steamgriddb.com/icon/9638d91ecb50d03683088611e5e65d9f.png" },
     { "Point Blank Recompiled", "TekRantGaming/point-blank-recompiled", "PB", "https://cdn2.steamgriddb.com/grid/24f5d2bc2e14744b5bfd41a47c9d25f3.png" },
     { "Simpsons Wrestling Recompiled", "TekRantGaming/simpsons-wrestling-recompiled", "SW", "https://cdn2.steamgriddb.com/grid/63d36bef6780ab6f8195f0803b728ac4.jpg" },

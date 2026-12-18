@@ -509,9 +509,9 @@ void Visible() {
 enum Cmd { C_NONE, C_UP, C_DOWN, C_LEFT, C_RIGHT, C_OK, C_BACK, C_PREVTAB, C_NEXTTAB, C_APPLY, C_DEFAULTS };
 
 // ---- the projects page ---------------------------------------------------------------------------
-const char* const kFeaturedLine = "Peter Jackson's King Kong, version 2.0.0, out now";
+const char* const kFeaturedLine = "The Xbox 360 classic running natively on PC, with its online multiplayer restored";
 const char* const kLauncherUrl = "https://github.com/TekRantGaming/trg-launcher";
-enum { P_COLS = 7 };
+enum { P_COLS = 8 };
 int ProjCount() { int n; ProjectsList(&n); return n - 1; }      // in the grid
 int PBanner() { return ProjCount() + 1; }
 int PBack() { return ProjCount() + 2; }
@@ -635,12 +635,13 @@ RectF ButtonRect(const Layout& l, int b) {
 }
 // the projects page
 RectF PFeatured(const Layout& l) { return { l.X(-720), l.Y(166), l.X(720), l.Y(406) }; }
-RectF PFeaturedPic(const Layout& l) { return { l.X(-700), l.Y(186), l.X(-500), l.Y(386) }; }
+RectF PFeaturedPic(const Layout& l) { return { l.X(-700), l.Y(186), l.X(-344), l.Y(386) }; }   // 16:9
 RectF PTilePic(const Layout& l, int i) {
-    float x = -720 + (i % P_COLS) * 208.0f, y = 436 + (i / P_COLS) * 192.0f;
-    return { l.X(x), l.Y(y), l.X(x + 192), l.Y(y + 108) };
+    const float gap = 16, w = (1440 - gap * (P_COLS - 1)) / P_COLS, h = w * 9 / 16;   // 16:9 tiles
+    float x = -720 + (i % P_COLS) * (w + gap), y = 436 + (i / P_COLS) * 186.0f;
+    return { l.X(x), l.Y(y), l.X(x + w), l.Y(y + h) };
 }
-RectF PTile(const Layout& l, int i) { RectF r = PTilePic(l, i); r.y1 += 74 * l.s; return r; }
+RectF PTile(const Layout& l, int i) { RectF r = PTilePic(l, i); r.y1 += 80 * l.s; return r; }
 RectF PBannerRect(const Layout& l) { return { l.X(-720), l.Y(832), l.X(720), l.Y(914) }; }
 RectF ConfirmButton(const Layout& l, int k) { float x = k == 0 ? -250 : 30; return { l.X(x), l.Y(588), l.X(x + 220), l.Y(640) }; }
 
@@ -859,7 +860,10 @@ struct Canvas {
     void Image(RectF r, const uint32_t* s, int sw, int sh, float rad) {
         float rw = r.x1 - r.x0, rh = r.y1 - r.y0;
         if (rw <= 0 || rh <= 0 || sw < 1 || sh < 1) return;
-        float k = fmaxf(rw / sw, rh / sh), ox = (sw - rw / k) * 0.5f, oy = (sh - rh / k) * 0.5f;
+        float ratio = (rw / rh) / ((float)sw / sh);
+        bool contain = ratio > 1.3f || ratio < 1 / 1.3f;      // far from the frame's shape: shown whole
+        if (contain) RoundRect(r, rad, Pm(12, 13, 16, 1));
+        float k = contain ? fminf(rw / sw, rh / sh) : fmaxf(rw / sw, rh / sh), ox = (sw - rw / k) * 0.5f, oy = (sh - rh / k) * 0.5f;
         int x0 = (int)floorf(r.x0), x1 = (int)ceilf(r.x1), y0 = (int)floorf(r.y0), y1 = (int)ceilf(r.y1);
         if (x0 < 0) x0 = 0;
         if (y0 < 0) y0 = 0;
@@ -878,6 +882,7 @@ struct Canvas {
                 if (dx > 0 && dy > 0) cov = fminf(cov, rad + 0.5f - sqrtf(dx * dx + dy * dy));
                 if (cov <= 0) continue;
                 float u = (fx - r.x0) / k + ox - 0.5f;
+                if (contain && (u < -0.5f || u > sw - 0.5f || v < -0.5f || v > sh - 0.5f)) continue;
                 int u0 = (int)floorf(u);
                 float fu = u - u0;
                 int ua = u0 < 0 ? 0 : u0 >= sw ? sw - 1 : u0, ub = u0 + 1 < 0 ? 0 : u0 + 1 >= sw ? sw - 1 : u0 + 1;
@@ -1027,21 +1032,21 @@ void RenderProjects(const View& v, Canvas& cv) {
     if (v.pfocus == 0) outline(card, 22 * s);
     cv.RoundRect(card, 22 * s, Canvas::Pm(22, 24, 30, 1));
     ProjPicture(cv, PFeaturedPic(l), 0, 14 * s, 64 * s);
-    Text(cv, "FEATURED", l.X(-470), l.Y(222), 22 * s, FW_SEMIBOLD, gold, 0);
-    Text(cv, p[0].name, l.X(-470), l.Y(272), 46 * s, FW_SEMIBOLD, white, 0);
-    Text(cv, kFeaturedLine, l.X(-470), l.Y(324), 27 * s, FW_NORMAL, grey, 0);
+    Text(cv, "FEATURED", l.X(-310), l.Y(222), 22 * s, FW_SEMIBOLD, gold, 0);
+    Text(cv, p[0].name, l.X(-310), l.Y(272), 46 * s, FW_SEMIBOLD, white, 0);
+    Text(cv, kFeaturedLine, l.X(-310), l.Y(324), 26 * s, FW_NORMAL, grey, 0);
     const char* ok = !v.padHints ? "Enter" : v.prompts == PROMPTS_PLAYSTATION ? "Cross" : "A";
     char view[48];
     _snprintf(view, sizeof view - 1, "%s:  View on GitHub", ok);
     view[sizeof view - 1] = 0;
-    Text(cv, view, l.X(-470), l.Y(370), 22 * s, FW_NORMAL, v.pfocus == 0 ? white : dim, 0);
+    Text(cv, view, l.X(-310), l.Y(370), 22 * s, FW_NORMAL, v.pfocus == 0 ? white : dim, 0);
 
     for (int i = 0; i + 1 < n; i++) {                 // the grid
         RectF pic = PTilePic(l, i);
         bool focus = v.pfocus == i + 1;
         if (focus) outline(pic, 12 * s);
         ProjPicture(cv, pic, i + 1, 12 * s, 40 * s);
-        Text(cv, p[i + 1].name, (pic.x0 + pic.x1) / 2, pic.y1 + 20 * s, 19 * s, focus ? FW_SEMIBOLD : FW_NORMAL, focus ? white : grey, 1, 196 * s);
+        Text(cv, p[i + 1].name, (pic.x0 + pic.x1) / 2, pic.y1 + 19 * s, 18 * s, focus ? FW_SEMIBOLD : FW_NORMAL, focus ? white : grey, 1, (pic.x1 - pic.x0) + 6 * s);
     }
 
     RectF ban = PBannerRect(l);                       // TRG Launcher

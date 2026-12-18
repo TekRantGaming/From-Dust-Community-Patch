@@ -129,7 +129,7 @@ The game is a 32-bit program. The larger textures need the 4 GB of address space
 
 ## More from TRG Studios
 
-The main menu has **More from TRG Studios** between Memory of the Tribe and Exit game. It opens a page with TRG Studios' other game projects: a featured one, a grid of the rest and the TRG Launcher. Choosing one opens its GitHub page in your web browser. It works with a controller (D-pad and A, B to go back), the keyboard (arrows, Enter, Esc) and the mouse.
+The main menu has **More from TRG Studios** between Memory of the Tribe and Exit game. It opens a page with TRG Studios' other game projects: 1943 Reborn featured, a grid of the rest and the TRG Launcher. Choosing one opens its GitHub page in your web browser. It works with a controller (D-pad and A, B to go back), the keyboard (arrows, Enter, Esc) and the mouse.
 
 The pictures are fetched the first time the page opens and kept in `FromDust.CommunityPatch.cache\projects`. For each project the patch uses a SteamGridDB picture where one is chosen, otherwise the first picture of the project's README on GitHub, otherwise the repository's preview image. Pictures from GitHub are checked again at most once a day. Until a picture arrives, the project's initials show. The requests carry nothing but the address of the picture. `[Interface] MoreFromTrg=0` removes the entry.
 
