@@ -63,6 +63,22 @@ static size_t LevelSize(int fmt, int w, int h) { return (size_t)LevelRow(fmt, w)
 static D3DFORMAT D3dFormat(int fmt) { return fmt == FMT_DXT1 ? D3DFMT_DXT1 : fmt == FMT_DXT5 ? D3DFMT_DXT5 : D3DFMT_A8R8G8B8; }
 static int OurFormat(D3DFORMAT f) { return f == D3DFMT_DXT1 ? FMT_DXT1 : f == D3DFMT_DXT5 ? FMT_DXT5 : f == D3DFMT_A8R8G8B8 ? FMT_ARGB : -1; }
 
+// Built files carry the encoder's version in the DDS header. Before version 2, a DXT1 block with no
+// opaque pixel was written opaque black: cut-out textures (leaves) had dark squares round them.
+// Such files are not shown, and the builder makes them again.
+static const uint32_t kMark = 0x50434446, kEncoder = 2;  // "FDCP"
+// A DXT1 level with transparent pixels (three-colour blocks that use index 3).
+static bool HasCut(const uint8_t* bits, int pitch, int rows, int row) {
+    for (int y = 0; y < rows; y++)
+        for (int i = 0; i + 8 <= row; i += 8) {
+            const uint8_t* b = bits + (size_t)y * pitch + i;
+            if ((b[0] | b[1] << 8) > (b[2] | b[3] << 8)) continue;
+            uint32_t idx = b[4] | b[5] << 8 | b[6] << 16 | (uint32_t)b[7] << 24;
+            if (idx & (idx >> 1) & 0x55555555u) return true;   // a 2-bit index of 3
+        }
+    return false;
+}
+
 // ---- classes -----------------------------------------------------------------------------------
 enum { CLS_COLOUR, CLS_DATA, CLS_UI, CLS_SKIP };
 static bool Has(const std::string& s, const char* part) { return s.find(part) != std::string::npos; }
@@ -182,6 +198,7 @@ static void EncodeColour(const float px[16][4], uint8_t* out, bool punch) {
     bool three = punch && n < 16;
     uint32_t idx = 0;
     int e0 = 0, e1 = 0;
+    if (!n && punch) idx = 0xFFFFFFFFu;                          // all transparent: index 3 everywhere
     if (n) {
         float mean[3] = {}, cov[6] = {};
         for (int p = 0; p < 16; p++) if (use[p]) for (int j = 0; j < 3; j++) mean[j] += px[p][j] / n;
@@ -624,6 +641,7 @@ struct Source {
     std::string name, bf;
     uint32_t off, size;
     int fmt, w, h, mips, cls;
+    bool cut;                                            // DXT1 with transparent pixels
     double cost;                                         // for the progress bar
 };
 static std::string BinPC() { return std::string(g_dir) + "BinPC\\"; }
@@ -671,6 +689,7 @@ static void ListSources(std::vector<Source>& out, int& volumes) {
             Source s;
             s.hash = hash; s.name = name.substr(0, name.size() - 7); s.bf = bf; s.off = off + 0x2e; s.size = (uint32_t)l0;
             s.fmt = fmt; s.w = w; s.h = h; s.mips = mips; s.cls = Classify(s.name);
+            s.cut = fmt == FMT_DXT1 && HasCut(data.data(), LevelRow(fmt, w), LevelRows(fmt, h), LevelRow(fmt, w));
             double px = (double)w * h;
             s.cost = s.cls == CLS_DATA || s.cls == CLS_SKIP ? px * 0.02 : px * (fmt == FMT_DXT1 ? 1.0 : 2.0) + px * 0.02;
             out.push_back(s);
@@ -701,6 +720,7 @@ static bool WriteDds(const std::string& path, int fmt, int w, int h, const std::
     if (fmt == FMT_ARGB) { hd[20] = 0x41; hd[22] = 32; hd[23] = 0xff0000; hd[24] = 0xff00; hd[25] = 0xff; hd[26] = 0xff000000; }
     else { hd[20] = 0x4; memcpy(&hd[21], fmt == FMT_DXT1 ? "DXT1" : "DXT5", 4); }
     hd[27] = 0x1000 | (levels.size() > 1 ? 0x400008 : 0);
+    hd[8] = kMark; hd[9] = kEncoder;                     // in the header's reserved words
     std::string tmp = path + ".part";
     FILE* f = fopen(tmp.c_str(), "wb");
     if (!f) return false;
@@ -710,6 +730,16 @@ static bool WriteDds(const std::string& path, int fmt, int w, int h, const std::
     if (ok) ok = MoveFileExA(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
     if (!ok) DeleteFileA(tmp.c_str());
     return ok;
+}
+
+// The encoder version a built file was written with (0: before versions were written).
+static uint32_t FileEncoder(const std::string& path) {
+    uint32_t hd[10] = {};
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return 0;
+    bool ok = fread(hd, 4, 10, f) == 10;
+    fclose(f);
+    return ok && hd[0] == 0x20534444 && hd[8] == kMark ? hd[9] : 0;
 }
 
 // ---- builder ---------------------------------------------------------------------------------
@@ -789,12 +819,53 @@ static bool Enlarge(Net& net, const Img8& src, bool alpha, bool wrap, Img8& dst)
     }, Wait);
 }
 
+// DXT1's transparent pixels are black. Before enlarging, they take the colour of the opaque pixels
+// nearby, so that no dark edge is drawn round what is cut out (leaves). Their alpha stays 0.
+static void Bleed(Img8& im, bool wrap) {
+    int w = im.w, h = im.h;
+    std::vector<uint8_t> known((size_t)w * h);
+    size_t left = 0;
+    for (size_t i = 0; i < known.size(); i++) left += !(known[i] = im.px[i * 4 + 3] >= 128);
+    if (!left || left == known.size()) return;
+    std::vector<uint8_t> next;
+    for (int pass = 0; pass < 16 && left; pass++) {
+        next = known;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                if (known[(size_t)y * w + x]) continue;
+                int sum[3] = {}, n = 0;
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int xx = x + dx, yy = y + dy;
+                        if (wrap) { xx = Wrap(xx, w, true); yy = Wrap(yy, h, true); }
+                        else if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+                        if (!known[(size_t)yy * w + xx]) continue;
+                        const uint8_t* p = im.at(xx, yy);
+                        sum[0] += p[0]; sum[1] += p[1]; sum[2] += p[2]; n++;
+                    }
+                if (!n) continue;
+                uint8_t* o = im.at(x, y);
+                for (int j = 0; j < 3; j++) o[j] = (uint8_t)((sum[j] + n / 2) / n);
+                next[(size_t)y * w + x] = 1;
+                left--;
+            }
+        known.swap(next);
+    }
+    if (left) {                                           // far from any opaque pixel: their mean
+        double m[3] = {};
+        size_t n = 0;
+        for (size_t i = 0; i < known.size(); i++) if (im.px[i * 4 + 3] >= 128) { for (int j = 0; j < 3; j++) m[j] += im.px[i * 4 + j]; n++; }
+        for (size_t i = 0; i < known.size(); i++) if (!known[i]) for (int j = 0; j < 3; j++) im.px[i * 4 + j] = (uint8_t)(m[j] / n + 0.5);
+    }
+}
+
 // One texture (one look): level 0 of the game's in `data`. False when cancelled or failed.
 static bool BuildOne(Net& net, const Source& s, const uint8_t* data, const std::string& path) {
     Img8 src, big;
     Decode(data, s.fmt, s.w, s.h, src);
     big.make(s.w * 2, s.h * 2);
     bool wrap = s.cls != CLS_UI;                          // most of the 3D textures repeat
+    if (s.fmt == FMT_DXT1) Bleed(src, wrap);
     bool ai = s.cls == CLS_COLOUR || s.cls == CLS_UI, aiAlpha = false;
     if (ai && s.fmt != FMT_DXT1) {
         uint8_t lo = 255, hi = 0;
@@ -826,7 +897,17 @@ static bool BuildOne(Net& net, const Source& s, const uint8_t* data, const std::
     return true;
 }
 
-static DWORD WINAPI BuildThread(void*) {
+// encoder.txt in the textures folder: the encoder version every built file now has (written when a
+// build or a repair finishes). Older: the game's start repairs the files of cut-out textures.
+static std::string EncoderFile() { return CacheDir() + "encoder.txt"; }
+static void EncoderMark() {
+    FILE* f = fopen(EncoderFile().c_str(), "w");
+    if (f) { fprintf(f, "%u\n", kEncoder); fclose(f); }
+}
+
+// repair (arg not null): builds again only the cut-out textures' files from an older encoder.
+static DWORD WINAPI BuildThread(void* arg) {
+    bool repair = arg != nullptr;
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     DWORD t0 = GetTickCount();
     InterlockedExchange(&g_state, B_SCANNING);
@@ -834,11 +915,26 @@ static DWORD WINAPI BuildThread(void*) {
     std::vector<Source> list;
     int volumes = 0;
     ListSources(list, volumes);
+    if (repair) {                                         // only the old files of cut-out textures
+        std::vector<Source> old;
+        for (auto& s : list) {
+            if (!s.cut || s.cls == CLS_SKIP) continue;
+            std::string have = CacheDir() + FileName(s.hash, s.cls == CLS_UI, 0);
+            if (GetFileAttributesA(have.c_str()) != INVALID_FILE_ATTRIBUTES && FileEncoder(have) < 2) old.push_back(s);
+        }
+        list.swap(old);
+        if (list.empty()) { EncoderMark(); InterlockedExchange(&g_state, B_IDLE); return 0; }
+        Log("[textures] %d cut-out textures were built by an older version: building them again", (int)list.size());
+    }
     if (list.empty()) { Fail("no textures found in the game's BinPC folder"); return 0; }
     CreateDirectoryA(CacheDir().c_str(), nullptr);
     Net net;
     char err[160] = "";
-    if (!NetInit(net, err, sizeof err)) { Fail(err); return 0; }
+    if (!NetInit(net, err, sizeof err)) {
+        if (repair) { Log("[textures] repair not possible: %s", err); InterlockedExchange(&g_state, B_IDLE); return 0; }
+        Fail(err);
+        return 0;
+    }
     Log("[textures] building on %s: %d textures (%d cube or volume textures left as they are)", net.gpu, (int)list.size(), volumes);
 
     // what is still to do, the smallest first: early progress, and the giants at the end
@@ -847,9 +943,10 @@ static DWORD WINAPI BuildThread(void*) {
     std::vector<int> order;
     for (int i = 0; i < (int)list.size(); i++) {
         auto& s = list[i];
-        if (s.cls == CLS_SKIP || (s.cls == CLS_UI && !g_uiToo)) continue;
+        if (s.cls == CLS_SKIP || (s.cls == CLS_UI && !g_uiToo && !repair)) continue;
         total += s.cost;
-        if (GetFileAttributesA((CacheDir() + FileName(s.hash, s.cls == CLS_UI, 0)).c_str()) != INVALID_FILE_ATTRIBUTES) { done += s.cost; built++; continue; }
+        std::string have = CacheDir() + FileName(s.hash, s.cls == CLS_UI, 0);
+        if (GetFileAttributesA(have.c_str()) != INVALID_FILE_ATTRIBUTES && (!s.cut || FileEncoder(have) >= 2)) { done += s.cost; built++; continue; }
         order.push_back(i);
     }
     int all = built + (int)order.size();
@@ -896,9 +993,10 @@ static DWORD WINAPI BuildThread(void*) {
         Log("[textures] build cancelled after %lu s, %d of %d built", (GetTickCount() - t0) / 1000, built, all);
         InterlockedExchange(&g_state, B_IDLE);
     } else {
-        Log("[textures] build finished in %lu s: %d textures", (GetTickCount() - t0) / 1000, built);
+        Log("[textures] %s finished in %lu s: %d textures", repair ? "repair" : "build", (GetTickCount() - t0) / 1000, built);
+        if (repair || g_uiToo) EncoderMark();             // without the interface's, some may be old still
         SetStatus("", 1, 1, built, all);
-        InterlockedExchange(&g_state, B_DONE);
+        InterlockedExchange(&g_state, repair ? B_IDLE : B_DONE);
     }
     return 0;
 }
@@ -917,6 +1015,19 @@ void TexturesStart() {
     g_status.started = GetTickCount();
     g_thread = CreateThread(nullptr, 0, BuildThread, nullptr, 0, nullptr);
     if (!g_thread) Fail("could not start");
+}
+// At the game's start: files built before encoder 2 are made again (see kEncoder).
+static void TexturesRepair() {
+    unsigned v = 0;
+    FILE* f = fopen(EncoderFile().c_str(), "r");
+    if (f) { if (fscanf(f, "%u", &v) != 1) v = 0; fclose(f); }
+    if (v >= kEncoder) return;
+    if (!TexturesBuiltCount()) { EncoderMark(); return; }  // nothing built: nothing old
+    InterlockedExchange(&g_pause, 0);
+    InterlockedExchange(&g_cancel, 0);
+    InterlockedExchange(&g_state, B_SCANNING);
+    g_thread = CreateThread(nullptr, 0, BuildThread, (void*)1, 0, nullptr);
+    if (!g_thread) InterlockedExchange(&g_state, B_IDLE);
 }
 void TexturesPause() { if (g_state == B_RUNNING || g_state == B_SCANNING) InterlockedExchange(&g_pause, 1); }
 void TexturesCancel() {
@@ -993,6 +1104,7 @@ struct Repl : IUnknown {
     IDirect3DDevice9* dev;                                // not held: lives as long as the texture
     IDirect3DTexture9* tex[3] = {};
     bool tried[3] = {};
+    bool cut = false;                                     // DXT1 with transparency: needs encoder 2
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** out) override {
         if (id == __uuidof(IUnknown)) { AddRef(); *out = this; return S_OK; }
         *out = nullptr;
@@ -1010,12 +1122,13 @@ struct Repl : IUnknown {
 };
 
 static volatile LONG g_inside;                            // our own LockRect calls
-static IDirect3DTexture9* LoadDds(IDirect3DDevice9* dev, const std::string& path, int fmt) {
+static IDirect3DTexture9* LoadDds(IDirect3DDevice9* dev, const std::string& path, int fmt, bool cut) {
     FILE* f = fopen(path.c_str(), "rb");
     if (!f) return nullptr;
     uint32_t hd[32];
     IDirect3DTexture9* t = nullptr;
-    if (fread(hd, 4, 32, f) == 32 && hd[0] == 0x20534444 && hd[3] && hd[4] && hd[3] <= 8192 && hd[4] <= 8192) {
+    if (fread(hd, 4, 32, f) == 32 && hd[0] == 0x20534444 && hd[3] && hd[4] && hd[3] <= 8192 && hd[4] <= 8192 &&
+        (!cut || (hd[8] == kMark && hd[9] >= 2))) {
         int w = hd[4], h = hd[3], levels = std::max(1u, std::min(hd[7], 14u));
         size_t bytes = 0;
         for (int l = 0; l < levels; l++) bytes += LevelSize(fmt, std::max(1, w >> l), std::max(1, h >> l));
@@ -1047,7 +1160,7 @@ static IDirect3DTexture9* Want(Repl* r, int fmt) {
     if (look < 0 || look > 2 || !(r->built.looks & (1 << look))) look = 0;
     if (!r->tried[look]) {
         r->tried[look] = true;
-        r->tex[look] = LoadDds(r->dev, CacheDir() + FileName(r->hash, r->built.ui, look), fmt);
+        r->tex[look] = LoadDds(r->dev, CacheDir() + FileName(r->hash, r->built.ui, look), fmt, r->cut);
         if (r->tex[look]) InterlockedIncrement(&g_made);
     }
     return r->tex[look];
@@ -1089,6 +1202,7 @@ void TexturesUnlock(IDirect3DTexture9* t, UINT l) {
     auto r = new Repl();
     r->hash = h;
     r->built = b;
+    if (fmt == FMT_DXT1) Guard([&] { r->cut = HasCut(bits, pitch, LevelRows(fmt, d.Height), LevelRow(fmt, d.Width)); });
     r->dev = dev;
     dev->Release();
     if (!Want(r, fmt)) { r->Release(); return; }      // no memory, or a damaged file: the game's stays
@@ -1139,6 +1253,7 @@ void TexturesInit() {
     }
     IndexLoad();
     Log("[textures] upscaled textures %s, interface %s: %d built", g_enabled ? "on" : "off", g_uiToo ? "too" : "not", TexturesBuiltCount());
+    TexturesRepair();
 }
 void TexturesStats(char* out, int size) {
     _snprintf(out, size - 1, "%ld shown, %lld MB", (long)g_made, (long long)(g_bytes >> 20));

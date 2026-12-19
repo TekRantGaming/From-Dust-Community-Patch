@@ -172,6 +172,28 @@ void ProjectsArtLock();
 void ProjectsArtUnlock();
 bool ProjectsArt(int i, const uint32_t** px, int* w, int* h);     // premultiplied BGRA, under ProjectsArtLock
 void ProjectsOpenUrl(const char* url);
+// achievements.cpp: the Xbox 360 achievements, unlocked by the game's own rules
+enum { ACH_COUNT = 12 };
+#define ACH_TOAST_SECONDS 5.9f
+struct AchInfo { const char* name; const char* desc; int points; };
+void AchievementsInit();
+void AchievementsReload();                                        // settings page
+void AchievementsFrame();
+void AchievementsDustLoaded();
+const AchInfo* AchievementsList(int* n);
+uint32_t AchievementsMask();                                      // bit i: unlocked
+uint32_t AchievementWhen(int i);                                  // unix time, 0 locked
+bool AchievementsMenuOn();                                        // [Interface] AchievementsMenu
+bool AchievementsToast(int* id, float* t);                        // the notification to draw, seconds shown
+bool AchievementsToastPending();
+void AchievementsChime();
+LONG AchievementsIconVersion();
+void AchievementsIconLock();
+void AchievementsIconUnlock();
+bool AchievementsIcon(int i, bool locked, const uint32_t** px, int* w, int* h);   // premultiplied BGRA, under the lock
+void AchievementsTest(int id, int how);                           // 0 the game, 1 the list, 2 the profile flag
+void AchievementsOpen();                                          // the page (settings.cpp draws it)
+void AchievementsPresent(struct IDirect3DDevice9* dev);           // the notification (settings.cpp)
 bool SettingsActive();                                            // the page is shown
 bool SettingsDrawn();                                             // the page or the keyboard hint is shown
 void SettingsTextBox(bool shown);                                 // a text box is shown or hidden (menu.cpp)

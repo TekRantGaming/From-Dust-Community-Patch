@@ -8,6 +8,7 @@
 // the gameplay DLL (dustai 1001dc60: item name, "activate"), which opens the page (settings.cpp).
 // The same hook fixes the Control settings movie's PlayStation pad labels (swfpatch.cpp, FixPadLabels).
 #include "common.h"
+#include "update.h"
 
 int PatchMenuMovie(const uint8_t* in, size_t n, uint8_t** out, size_t* outLen, int which);
 int FixPadLabels(const uint8_t* in, size_t n, uint8_t** out, size_t* outLen);
@@ -20,7 +21,8 @@ extern const char* const kPatchButton;
 extern const char* const kSandboxButton;
 extern const char* const kChallengeButton;
 extern const char* const kMoreButton;
-static int g_rows;                                        // 1 settings, 2 sandbox, 4 more from TRG Studios
+extern const char* const kAchButton;
+static int g_rows;                                        // 1 settings, 2 sandbox, 4 more from TRG Studios, 8 achievements
 
 static uint32_t Crc(const uint8_t* p, size_t n) {
     uint32_t c = ~0u;
@@ -32,7 +34,7 @@ static uint32_t Crc(const uint8_t* p, size_t n) {
 }
 
 // Patched movies, by the CRC of the original: the player may keep the data it was given.
-static struct { uint32_t crc; size_t n; uint8_t* data; } g_cache[8];
+static struct { uint32_t crc; size_t n; uint8_t* data; bool menu; } g_cache[8];   // menu: the main menu
 
 
 // The player owns the data it is streamed: when a movie is unloaded (the profile name dialog is, once
@@ -75,13 +77,18 @@ static int __cdecl hStream(void* h, uintptr_t level, uintptr_t zero, const uint8
         if (At<uint32_t>((uintptr_t)data + 4) != (uint32_t)size) return;
         uint32_t crc = Crc(data, size);
         for (auto& c : g_cache)
-            if (c.data && c.crc == crc) { Handed(c.data, data); data = c.data; size = (int)c.n; return; }
+            if (c.data && c.crc == crc) {
+                if (c.menu) UpdateMainMenu();
+                Handed(c.data, data); data = c.data; size = (int)c.n; return;
+            }
         uint8_t* out;
         size_t n;
         int added = g_rows ? PatchMenuMovie(data, size, &out, &n, g_rows) : 0;
+        if (added) UpdateMainMenu();
         if (added)
-            Log("[menu] main menu movie %08x patched (%d -> %u bytes):%s%s%s", crc, size, (unsigned)n,
-                added & 1 ? " Community Patch Settings" : "", added & 2 ? " Sandbox" : "", added & 4 ? " More from TRG Studios" : "");
+            Log("[menu] main menu movie %08x patched (%d -> %u bytes):%s%s%s%s", crc, size, (unsigned)n,
+                added & 1 ? " Community Patch Settings" : "", added & 2 ? " Sandbox" : "", added & 8 ? " Achievements" : "",
+                added & 4 ? " More from TRG Studios" : "");
         else if (FixPadLabels(data, size, &out, &n))
             Log("[menu] Control settings movie %08x: PlayStation pad labels fixed", crc);
         else if (oFree && SettingsKeyboardOn() && PatchTextDialog(data, size, &out, &n))
@@ -89,7 +96,7 @@ static int __cdecl hStream(void* h, uintptr_t level, uintptr_t zero, const uint8
         else return;
         bool kept = false;
         for (auto& c : g_cache)                           // kept for good: the player may still use it
-            if (!c.data) { c = { crc, n, out }; kept = true; break; }
+            if (!c.data) { c = { crc, n, out, added != 0 }; kept = true; break; }
         if (!kept) { free(out); return; }
         Handed(out, data);
         data = out;
@@ -111,7 +118,7 @@ static void __fastcall hItem(uintptr_t self, void* edx, WStr* name, WStr* action
     int ours = 0;
     Guard([&] {
         if (name && action && name->s && action->s && !wcscmp(action->s, L"activate"))
-            ours = Is(name->s, kPatchButton) ? 1 : Is(name->s, kSandboxButton) ? 2 : Is(name->s, kChallengeButton) ? 3 : Is(name->s, kMoreButton) ? 4 : 0;
+            ours = Is(name->s, kPatchButton) ? 1 : Is(name->s, kSandboxButton) ? 2 : Is(name->s, kChallengeButton) ? 3 : Is(name->s, kMoreButton) ? 4 : Is(name->s, kAchButton) ? 8 : 0;
     });
     if (ours == 1) {
         Log("[menu] Community Patch Settings opened");
@@ -123,6 +130,11 @@ static void __fastcall hItem(uintptr_t self, void* edx, WStr* name, WStr* action
         ProjectsOpen();
         return;
     }
+    if (ours == 8) {
+        Log("[menu] Achievements opened");
+        AchievementsOpen();
+        return;
+    }
     if (ours) {                                       // the challenge menu opens next and asks for its list
         Log("[menu] %s chosen", ours == 2 ? "Sandbox" : "Challenge mode");
         FreeplayMenu(ours == 2);
@@ -132,7 +144,8 @@ static void __fastcall hItem(uintptr_t self, void* edx, WStr* name, WStr* action
 }
 
 void MenuInit() {
-    g_rows = (IniInt("Interface", "SettingsMenu", 1) ? 1 : 0) | (FreeplayOn() ? 2 : 0) | (IniInt("Interface", "MoreFromTrg", 1) ? 4 : 0);
+    g_rows = (IniInt("Interface", "SettingsMenu", 1) ? 1 : 0) | (FreeplayOn() ? 2 : 0) | (IniInt("Interface", "MoreFromTrg", 1) ? 4 : 0) |
+             (AchievementsMenuOn() ? 8 : 0);
     if (!(g_rows & 1)) Log("[menu] settings menu off");
     oStream = (StreamT)Hook("movie stream", 0x775990, "51 8b 44 24 08 53 85 c0", 5, (void*)hStream);
     if (oStream) oFree = (FreeT)Hook("movie data free", 0x8562a0, "8b 44 24 08 50 e8", 5, (void*)hFree);

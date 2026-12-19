@@ -21,7 +21,7 @@
 
 <img src="docs/images/sandbox-volcano.jpg" alt="A volcano erupting through a river in a sandbox map" width="100%">
 
-<img src="docs/images/main-menu.jpg" alt="The main menu" width="49%">
+<img src="docs/images/main-menu.jpg" alt="The main menu with Achievements, and an achievement unlocking" width="49%">
 <img src="docs/images/settings-graphics.jpg" alt="Community Patch Settings, Graphics" width="49%">
 <img src="docs/images/sandbox-panel.jpg" alt="A sandbox map with the powers panel" width="49%">
 <img src="docs/images/keyboard.jpg" alt="The on-screen keyboard on the profile name box" width="49%">
@@ -45,16 +45,20 @@
 | 🏝️ **Sandbox mode**: every map with all powers and natural events | 🛠️ **The developers' world editor** (F2) and unlockable maps | ⏭️ **Skip** the logos, videos and cutscenes, also with controller buttons |
 | 🔌 **No Ubisoft Connect**: no sign-in, and no installer popup on Steam | 🐧 **Linux and Steam Deck** with an AppImage setup | ⚙️ **Community Patch Settings** in the game, with a line explaining every setting |
 | 🪟 **Borderless full screen** with instant Alt+Tab | 📦 **Automatic setup** that finds the game, keeps your settings and uninstalls cleanly | 🧡 **More from TRG Studios**: our other open-source game projects |
+| 🏆 **The Xbox 360 achievements**: all 12, with their original icons, a popup and a chime | | |
 
-## What's new in 1.0.2
+## What's new in 1.0.3
 
 <div align="center">
 
-<img src="docs/images/glow-compare.jpg" alt="The same view with the original glow and blur on the left, and both turned off on the right" width="98%">
-<sub>The same view with the game's glow and depth of field blur (left), and with both turned off (right)</sub>
+<img src="docs/images/achievements.jpg" alt="The Achievements page: three unlocked with their dates, the rest locked" width="98%">
+<sub>The Xbox 360 achievements, with their original icons, on their own page in the main menu</sub>
 
 </div>
 
+- **1.0.3: The Xbox 360 achievements.** All twelve (200 G), unlocked by the game's own rules, with a popup and a chime, and an **Achievements** page in the main menu. See [Achievements](#achievements).
+- **1.0.3: Updates from inside the game.** When a new version is out, the main menu offers it: **Update now** downloads and installs it (your settings stay), then **Restart the game**. The setups also check, and offer the newest one when they are out of date. See [Updating](#updating).
+- **1.0.3: Fixed: grey edges around palm leaves** and other cut-out textures (cactus, clothing, the totem ghost) with **Upscaled textures** on. Textures you already built are fixed by themselves in the background the first time the game starts. Thanks to Steam user Rheinheld for the report.
 - **1.0.2: Glow and blur settings now work in every map.** In 1.0.1 they came back in parts of some maps, such as Wildfires.
 - **1.0.1: Glow (bloom)** at original, half or off, and **Depth of field blur** on or off, on the Graphics tab. Turn them down if the picture looks soft or hazy.
 - **1.0.1: No more Ubisoft Connect installer** popping up before every start on Steam.
@@ -135,6 +139,12 @@ The game needs no launch options: Proton loads the patch's `dinput8.dll` by itse
 Extract the zip, open the `Game files` folder and drag everything in it into the game folder, next to `From_Dust.exe`. `HOW TO INSTALL.txt` in the zip explains each step.
 
 To uninstall by hand, delete `dinput8.dll`, `FromDust.CommunityPatch.*` and the `FromDust.CommunityPatch.textures` and `FromDust.CommunityPatch.cache` folders.
+
+### Updating
+
+At every start the patch asks GitHub whether a newer version is out (nothing is sent but that request). If one is, the main menu shows it with its notes: **Update now** downloads it, checks it and installs it next to the game, keeping your `FromDust.CommunityPatch.ini` (new settings take their defaults); then **Restart the game** starts the new version. **Later** asks again at the next start, and **Skip this version** waits for the one after. It works with a controller, the keyboard and the mouse. `[General] UpdateCheck=0` turns the check off.
+
+The Windows setup and the Linux AppImage also check when they open. If they are older than the latest release, they offer to download the newest setup next to themselves and start it.
 
 ### Which version you need
 
@@ -248,6 +258,40 @@ The game is a 32-bit program. The larger textures need the 4 GB of address space
 - Menus and HUD at the right size at 4K and above (the game's Flash player fell back to the movies' authored size above 2880 pixels).
 - Borderless full screen with instant Alt+Tab, and high DPI support.
 
+## Achievements
+
+<div align="center">
+
+<img src="docs/images/main-menu.jpg" alt="The main menu with Achievements, and the popup of an achievement being unlocked" width="98%">
+<sub>The <b>Achievements</b> entry in the main menu, and the popup when an achievement unlocks</sub>
+
+</div>
+
+<br>
+
+The PC version never had achievements, but the game still keeps track of the twelve from the Xbox 360 version (200 G): its own rules decide when each is earned, as on Xbox. Only the step that reported them to Xbox Live did nothing on PC. The patch catches that moment and unlocks the achievement, with a popup at the bottom of the screen and a chime, in the style of the TRG Launcher's achievement notifications.
+
+| Achievement | G | How to unlock it |
+| :--- | ---: | :--- |
+| Exhaling | 10 | Create the Breath of the elements. |
+| Hell | 10 | Complete the Wildfire territory. |
+| The End of Our Journey | 10 | Complete the Movements territory. |
+| Sanctuary | 20 | Create a sanctuary for the tribe. |
+| Safe Journey | 10 | Finish the story mode without losing more than 5 villages. |
+| Memories Found | 20 | Complete the Memory of the tribe. |
+| Green Thumb | 20 | Cover each map with vegetation. |
+| Gauntlet | 20 | Complete every challenge. |
+| Last Breath | 50 | Complete all challenges, all territories, the Memory of the tribe and cover each map with vegetation. |
+| Krakatau | 10 | Absorb the equivalent of the earth's core in lava. |
+| Powermonger | 10 | Use the powers of the Breath 100 times. |
+| Amazon | 10 | Uproot and replant 100 trees during the game. |
+
+- **Achievements** in the main menu (between Memory of the Tribe and More from TRG Studios) lists all twelve, with what you have, when you got it, and your total. It works with a controller, the keyboard and the mouse.
+- Achievements your profile had already earned, before the patch or without it, count too: they are added quietly, without a popup.
+- Unlocks are kept in `FromDust.CommunityPatch.achievements.ini` next to the game, with the date.
+- The icons are the original Xbox 360 ones. They aren't included with the patch: the first start fetches them from Xbox Live's own image server (`image.xboxlive.com`) and keeps them in `FromDust.CommunityPatch.cache\achievements`. The requests carry nothing but the address of the picture. Until they arrive, a trophy is drawn instead.
+- In `FromDust.CommunityPatch.ini`: `[Achievements] Popups=0` turns the popup off, `Sound=0` the chime, `Volume` sets its loudness (0 to 100), and `Icons=0` stops the icons being fetched. `[Interface] AchievementsMenu=0` removes the menu entry.
+
 ## More from TRG Studios
 
 <div align="center">
@@ -258,7 +302,7 @@ The game is a 32-bit program. The larger textures need the 4 GB of address space
 
 <br>
 
-The main menu has **More from TRG Studios** between Memory of the Tribe and Exit game. It opens a page with TRG Studios' other game projects: 1943 Reborn featured, a grid of the rest and the TRG Launcher. Choosing one opens its GitHub page in your web browser. It works with a controller (D-pad and A, B to go back), the keyboard (arrows, Enter, Esc) and the mouse.
+The main menu has **More from TRG Studios** between Achievements and Exit game. It opens a page with TRG Studios' other game projects: 1943 Reborn featured, a grid of the rest and the TRG Launcher. Choosing one opens its GitHub page in your web browser. It works with a controller (D-pad and A, B to go back), the keyboard (arrows, Enter, Esc) and the mouse.
 
 The pictures are fetched the first time the page opens and kept in `FromDust.CommunityPatch.cache\projects`. For each project the patch uses a SteamGridDB picture where one is chosen, otherwise the first picture of the project's README on GitHub, otherwise the repository's preview image. Pictures from GitHub are checked again at most once a day. Until a picture arrives, the project's initials show. The requests carry nothing but the address of the picture. `[Interface] MoreFromTrg=0` removes the entry.
 
@@ -364,10 +408,12 @@ The patch is licensed under the [**GNU General Public License version 3**](LICEN
 - **From Dust** by Ubisoft Montpellier, published by Ubisoft in 2011.
 - **From Dust: Community Patch** by TRG Studios (TekRantGaming).
 - The project began from the source code of an earlier From Dust fix by [**skoinks**](https://github.com/skoinks). Thanks for that groundwork.
+- Steam user **Rheinheld**, for detailed bug reports on the Steam forums that led to fixes in the patch.
 - [**AMD FidelityFX Super Resolution 1**](https://github.com/GPUOpen-Effects/FidelityFX-FSR) and the [**NVIDIA Image Scaling SDK**](https://github.com/NVIDIAGameWorks/NVIDIAImageScaling), both MIT licensed.
 - [**Real-ESRGAN**](https://github.com/xinntao/Real-ESRGAN) by Xintao Wang and contributors (BSD 3-Clause), for the upscaled textures.
 - [**Noto Sans**](https://github.com/notofonts/latin-greek-cyrillic) (SIL Open Font License 1.1) and the [**AppImage runtime**](https://github.com/AppImage/type2-runtime) (MIT), in the Linux setup.
 - The pictures on the More from TRG Studios page come from [**SteamGridDB**](https://www.steamgriddb.com) and from each project's own GitHub page.
+- The achievements, their names and their icons are Ubisoft's, from the Xbox 360 version of From Dust. The icons are fetched from Xbox Live and are not part of this project.
 
 AMD and FidelityFX are trademarks of Advanced Micro Devices, Inc. NVIDIA is a trademark of NVIDIA Corporation. This project is not sponsored or endorsed by AMD or NVIDIA.
 

@@ -15,6 +15,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <winhttp.h>
 #include <shellapi.h>
 #include <shobjidl.h>
 #include <tlhelp32.h>
@@ -27,6 +28,7 @@
 #include <algorithm>
 #include "../src/version.h"
 #include "../src/steamrecord.h"
+#include "../src/releases.h"
 #include "resource.h"
 #define WIDEN2(x) L##x
 #define WIDEN(x) WIDEN2(x)
@@ -40,6 +42,7 @@
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "version.lib")
 #pragma comment(lib, "imagehlp.lib")
+#pragma comment(lib, "winhttp.lib")
 #endif
 
 namespace {
@@ -573,7 +576,7 @@ float Text(Canvas& cv, const std::wstring& s, float x, float y, float size, int 
 }
 
 // ---- the window's state ----------------------------------------------------------------------------------
-enum Screen { S_MAIN, S_WORK, S_DONE, S_ERROR };
+enum Screen { S_MAIN, S_WORK, S_DONE, S_ERROR, S_NEWER, S_FETCH };   // S_NEWER: a newer setup is out
 enum Hit { H_NONE, H_CLOSE, H_ROW0 = 10, H_BROWSE = 40, H_LAA, H_UNINSTALL, H_PRIMARY, H_SECONDARY };
 
 const float W = 1000, H = 640;                      // the window, in pixels at 100%
@@ -583,6 +586,10 @@ int g_sel = -1, g_hover = H_NONE, g_pressed = H_NONE;
 bool g_laa = true, g_uninstalling, g_denied, g_admin;
 float g_progress;
 std::wstring g_step, g_error, g_doneDir;
+// A newer release (the check at start): its version, its Windows setup and where that was saved.
+std::wstring g_newVersion, g_newPath;
+releases::Release g_newer;
+bool g_fetchFailed;                                 // S_ERROR is about downloading the setup
 HWND g_wnd;
 float g_scale = 1;
 std::vector<uint32_t> g_bg, g_px;
@@ -649,7 +656,7 @@ std::wstring Shown(const std::wstring& dir) {
 bool SelHasPatch() { return g_sel >= 0 && g_sel < (int)g_installs.size() && !g_installs[g_sel].version.empty(); }
 std::wstring PrimaryLabel() {
     if (g_screen == S_DONE) return g_uninstalling ? L"Close" : L"Play From Dust";
-    if (g_screen == S_ERROR) return g_denied && !g_admin ? L"Run as administrator" : L"Back";
+    if (g_screen == S_ERROR) return g_denied && !g_admin && !g_fetchFailed ? L"Run as administrator" : L"Back";
     if (!SelHasPatch()) return L"Install";
     return g_installs[g_sel].version == Utf16(VERSION) ? L"Reinstall" : L"Update";
 }
@@ -749,10 +756,30 @@ void Render(Canvas& cv) {
             Text(cv, L"From Dust is back to how it was. Your saved games are not touched.", l.X(500), l.X(436), 20 * s, FW_NORMAL, kGrey, 1);
         if (!g_uninstalling) Button(cv, l, SecondaryRect(l), L"Close", g_hover == H_SECONDARY, false);
         Button(cv, l, PrimaryRect(l), PrimaryLabel(), g_hover == H_PRIMARY, true);
+    } else if (g_screen == S_NEWER) {
+        float mx = l.X(500), my = l.X(250);
+        cv.Ring(mx, my, 30 * s, 3 * s, kGold);
+        cv.Line(mx, my - 14 * s, mx, my + 13 * s, 4 * s, kGold);
+        cv.Line(mx - 11 * s, my + 2 * s, mx, my + 13 * s, 4 * s, kGold);
+        cv.Line(mx + 11 * s, my + 2 * s, mx, my + 13 * s, 4 * s, kGold);
+        Text(cv, L"A newer version is out", l.X(500), l.X(322), 36 * s, FW_SEMIBOLD, kWhite, 1);
+        Text(cv, L"This setup installs version " VERSION_W L". Version " + g_newVersion + L" is on the patch's GitHub page.", l.X(500), l.X(374), 21 * s, FW_NORMAL, kGrey, 1, 820 * s);
+        Text(cv, L"Get the newest setup now? It is saved next to this one and starts when it is ready.", l.X(500), l.X(414), 19 * s, FW_NORMAL, kDim, 1, 820 * s);
+        Button(cv, l, SecondaryRect(l), L"Use this one", g_hover == H_SECONDARY, false);
+        Button(cv, l, PrimaryRect(l), L"Get " + g_newVersion, g_hover == H_PRIMARY, true);
+    } else if (g_screen == S_FETCH) {
+        Text(cv, L"Downloading the newest setup", l.X(500), l.X(300), 34 * s, FW_SEMIBOLD, kWhite, 1);
+        Text(cv, L"Version " + g_newVersion + L", from github.com/TekRantGaming/From-Dust-Community-Patch", l.X(500), l.X(344), 18 * s, FW_NORMAL, kDim, 1);
+        RectF bar = l.R(150, 392, 850, 424);
+        cv.RoundRect(bar, 16 * s, Canvas::Pm(255, 255, 255, 0.10f));
+        float p = g_progress < 0 ? 0 : g_progress > 1 ? 1 : g_progress, wd = (bar.x1 - bar.x0) * p;
+        if (wd > 32 * s) cv.RoundRect({ bar.x0, bar.y0, bar.x0 + wd, bar.y1 }, 16 * s, Canvas::Pm(214, 160, 60, 0.85f));
+        Text(cv, g_step, l.X(500), l.X(462), 19 * s, FW_NORMAL, kGrey, 1);
     } else {
-        Text(cv, g_uninstalling ? L"The patch could not be removed" : L"The patch could not be installed", l.X(500), l.X(282), 34 * s, FW_SEMIBOLD, kWhite, 1);
+        Text(cv, g_fetchFailed ? L"The newest setup could not be downloaded" : g_uninstalling ? L"The patch could not be removed" : L"The patch could not be installed",
+             l.X(500), l.X(282), 34 * s, FW_SEMIBOLD, kWhite, 1);
         Text(cv, g_error, l.X(500), l.X(350), 21 * s, FW_NORMAL, kGrey, 1, 820 * s);
-        if (g_denied && !g_admin) Button(cv, l, SecondaryRect(l), L"Back", g_hover == H_SECONDARY, false);
+        if (g_denied && !g_admin && !g_fetchFailed) Button(cv, l, SecondaryRect(l), L"Back", g_hover == H_SECONDARY, false);
         Button(cv, l, PrimaryRect(l), PrimaryLabel(), g_hover == H_PRIMARY, true);
     }
     Text(cv, L"Not affiliated with Ubisoft. From Dust is a trademark of Ubisoft Entertainment.", l.X(500), l.X(626), 14 * s, FW_NORMAL, Canvas::Pm(120, 126, 140, 0.8f), 1);
@@ -767,9 +794,12 @@ int HitTest(float x, float y) {
         if (LaaRect(l).in(x, y)) return H_LAA;
         if (SelHasPatch() && UninstallRect(l).in(x, y)) return H_UNINSTALL;
         if (g_sel >= 0 && PrimaryRect(l).in(x, y)) return H_PRIMARY;
+    } else if (g_screen == S_NEWER) {
+        if (PrimaryRect(l).in(x, y)) return H_PRIMARY;
+        if (SecondaryRect(l).in(x, y)) return H_SECONDARY;
     } else if (g_screen == S_DONE || g_screen == S_ERROR) {
         if (PrimaryRect(l).in(x, y)) return H_PRIMARY;
-        if ((g_screen == S_DONE && !g_uninstalling) || (g_screen == S_ERROR && g_denied && !g_admin))
+        if ((g_screen == S_DONE && !g_uninstalling) || (g_screen == S_ERROR && g_denied && !g_admin && !g_fetchFailed))
             if (SecondaryRect(l).in(x, y)) return H_SECONDARY;
     }
     return H_NONE;
@@ -821,7 +851,64 @@ void Browse() {
     d->Release();
 }
 
-const UINT WM_PROGRESS = WM_APP + 1, WM_FINISHED = WM_APP + 2;
+const UINT WM_PROGRESS = WM_APP + 1, WM_FINISHED = WM_APP + 2, WM_NEWER = WM_APP + 3, WM_FETCHED = WM_APP + 4;
+
+// ---- a newer setup -----------------------------------------------------------------------------------------
+// At start (the window only), GitHub is asked for the latest release. When it is newer than this setup
+// (someone kept an old copy, or got it elsewhere), the window says so and offers to get the newest
+// setup, which is saved next to this one and started. Nothing is sent but the request.
+std::wstring g_pretend;                             // tests: --pretend-version
+std::wstring Version() { return g_pretend.empty() ? Utf16(VERSION) : g_pretend; }
+bool CheckNewer(releases::Release& r) {
+    std::string j;
+    if (!releases::Get(releases::kLatest, j, 1 << 20) || !releases::Parse(j, releases::kWindowsSetup, r)) return false;
+    return releases::Compare(r.version.c_str(), Utf8(Version()).c_str()) > 0 && r.size > 0;
+}
+DWORD WINAPI CheckWorker(void*) {
+    releases::Release r;
+    if (CheckNewer(r)) {
+        g_newer = r;
+        PostMessageW(g_wnd, WM_NEWER, 0, 0);
+    }
+    return 0;
+}
+// The newest setup into `dir` (or the temporary folder); its path, or "" and `err`.
+void FetchProgress(size_t done, size_t total, void*) { if (total && g_wnd) PostMessageW(g_wnd, WM_PROGRESS, (WPARAM)(1000.0 * done / total), 0); }
+std::wstring Fetch(const releases::Release& r, const std::wstring& dir, std::wstring& err) {
+    std::string data;
+    if (!releases::Get(r.url, data, 256u << 20, FetchProgress)) { err = L"The download did not complete. Check your internet connection and try again."; return L""; }
+    if ((long long)data.size() != r.size || data.size() < 4096 || data[0] != 'M' || data[1] != 'Z') { err = L"The download is not the setup it should be."; return L""; }
+    std::wstring name = Utf16(r.url.substr(r.url.rfind('/') + 1));
+    if (name.empty() || name.find_first_of(L"\\/:*?\"<>|") != std::wstring::npos) name = L"FromDust.CommunityPatch-Automatic-Setup-Windows.exe";
+    wchar_t tmp[MAX_PATH];
+    std::wstring dirs[2] = { dir, GetTempPathW(MAX_PATH, tmp) ? std::wstring(tmp) : L"" };
+    for (auto& d : dirs) {
+        if (d.empty()) continue;
+        std::wstring path = Join(d, name.c_str());
+        if (!WriteAll(path, data.data(), (DWORD)data.size())) return path;
+    }
+    err = L"The newest setup could not be saved.";
+    return L"";
+}
+DWORD WINAPI FetchWorker(void*) {
+    wchar_t self[MAX_PATH * 2];
+    GetModuleFileNameW(nullptr, self, MAX_PATH * 2);
+    std::wstring dir = self;
+    dir = dir.substr(0, dir.find_last_of(L"\\/"));
+    std::wstring err, path = Fetch(g_newer, dir, err);
+    g_newPath = path;
+    g_error = err;
+    PostMessageW(g_wnd, WM_FETCHED, 0, 0);
+    return 0;
+}
+void GetNewer() {
+    g_screen = S_FETCH;
+    g_progress = 0;
+    g_step = L"";
+    Refresh();
+    HANDLE t = CreateThread(nullptr, 0, FetchWorker, nullptr, 0, nullptr);
+    if (t) CloseHandle(t);
+}
 struct Job { std::wstring dir; bool laa, uninstall; };
 Result g_result;
 wchar_t g_stepName[128];
@@ -876,13 +963,16 @@ void Click(int hit) {
     case H_LAA: g_laa = !g_laa; break;
     case H_UNINSTALL: Start(g_installs[g_sel].dir, true); break;
     case H_PRIMARY:
-        if (g_screen == S_MAIN) Start(g_installs[g_sel].dir, false);
+        if (g_screen == S_NEWER) GetNewer();
+        else if (g_screen == S_MAIN) Start(g_installs[g_sel].dir, false);
         else if (g_screen == S_DONE) { if (g_uninstalling) PostMessageW(g_wnd, WM_CLOSE, 0, 0); else Play(); }
+        else if (g_fetchFailed) { g_fetchFailed = false; g_screen = S_MAIN; }
         else if (g_denied && !g_admin) AsAdmin();
         else { std::wstring d = g_doneDir; g_screen = S_MAIN; Rescan(d); }
         break;
     case H_SECONDARY:
-        if (g_screen == S_DONE) PostMessageW(g_wnd, WM_CLOSE, 0, 0);
+        if (g_screen == S_NEWER) g_screen = S_MAIN;
+        else if (g_screen == S_DONE) PostMessageW(g_wnd, WM_CLOSE, 0, 0);
         else { std::wstring d = g_doneDir; g_screen = S_MAIN; Rescan(d); }
         break;
     default:
@@ -913,18 +1003,40 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONUP: {
         ReleaseCapture();
         int h = HitTest((float)(short)LOWORD(lp), (float)(short)HIWORD(lp));
-        if (h == g_pressed && h != H_NONE && g_screen != S_WORK) Click(h);
+        if (h == g_pressed && h != H_NONE && g_screen != S_WORK && g_screen != S_FETCH) Click(h);
         g_pressed = H_NONE;
         return 0;
     }
     case WM_KEYDOWN:
-        if (g_screen == S_WORK) return 0;
-        if (wp == VK_ESCAPE) PostMessageW(w, WM_CLOSE, 0, 0);
+        if (g_screen == S_WORK || g_screen == S_FETCH) return 0;
+        if (wp == VK_ESCAPE && g_screen == S_NEWER) Click(H_SECONDARY);
+        else if (wp == VK_ESCAPE) PostMessageW(w, WM_CLOSE, 0, 0);
         else if (wp == VK_RETURN && (g_screen != S_MAIN || g_sel >= 0)) Click(H_PRIMARY);
         else if (g_screen == S_MAIN && wp == VK_UP && g_sel > 0) { g_sel--; Refresh(); }
         else if (g_screen == S_MAIN && wp == VK_DOWN && g_sel + 1 < RowsShown()) { g_sel++; Refresh(); }
         return 0;
-    case WM_PROGRESS: g_progress = wp / 1000.f; g_step = g_stepName; Refresh(); return 0;
+    case WM_PROGRESS:
+        g_progress = wp / 1000.f;
+        if (g_screen == S_FETCH) {
+            wchar_t b[64];
+            _snwprintf(b, 63, L"%d%% of %.1f MB", (int)(g_progress * 100), g_newer.size / 1048576.0);
+            b[63] = 0;
+            g_step = b;
+        } else g_step = g_stepName;
+        Refresh();
+        return 0;
+    case WM_NEWER:                                       // only before anything is started
+        if (g_screen != S_MAIN) return 0;
+        g_newVersion = Utf16(g_newer.version);
+        g_screen = S_NEWER;
+        g_hover = H_NONE;
+        Refresh();
+        return 0;
+    case WM_FETCHED:
+        if (g_newPath.empty()) { g_screen = S_ERROR; g_fetchFailed = true; g_denied = false; Refresh(); return 0; }
+        ShellExecuteW(nullptr, L"open", g_newPath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        PostMessageW(w, WM_CLOSE, 0, 0);
+        return 0;
     case WM_FINISHED:
         g_screen = g_result.ok ? S_DONE : S_ERROR;
         g_denied = g_result.denied;
@@ -932,7 +1044,7 @@ LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         g_hover = H_NONE;
         Refresh();
         return 0;
-    case WM_CLOSE: if (g_screen == S_WORK) return 0; break;
+    case WM_CLOSE: if (g_screen == S_WORK || g_screen == S_FETCH) return 0; break;
     case WM_DPICHANGED: {
         g_scale = HIWORD(wp) / 96.f;
         RECT* r = (RECT*)lp;
@@ -1007,6 +1119,15 @@ void TestRender(const std::wstring& dir) {
     g_uninstalling = false;
     g_screen = S_ERROR; g_denied = true; g_error = L"Writing dinput8.dll: Windows did not allow it. Try again as administrator.";
     shot(L"screen-error.bmp");
+    g_denied = false;
+    g_newVersion = L"1.0.4"; g_newer.size = 7873024;
+    g_screen = S_NEWER;
+    shot(L"screen-newer.bmp");
+    g_screen = S_FETCH; g_progress = 0.4f; g_step = L"40% of 7.5 MB";
+    shot(L"screen-fetch.bmp");
+    g_screen = S_ERROR; g_fetchFailed = true; g_error = L"The download did not complete. Check your internet connection and try again.";
+    shot(L"screen-fetch-error.bmp");
+    g_fetchFailed = false;
 }
 
 }  // namespace
@@ -1014,7 +1135,7 @@ void TestRender(const std::wstring& dir) {
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     int argc = 0;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    std::wstring render, detect, install, uninstall;
+    std::wstring render, detect, install, uninstall, fetch;
     bool test = false;
     for (int i = 1; i < argc; i++) {
         std::wstring a = argv[i], next = i + 1 < argc ? argv[i + 1] : L"";
@@ -1028,11 +1149,21 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
         else if (a == L"--steam-root") g_steamRoot = next, i++;
         else if (a == L"--ubi-root") g_ubiRoot = next, i++;
         else if (a == L"--no-registry") g_noRegistry = true;
+        else if (a == L"--pretend-version") g_pretend = next, i++;          // tests: as if this were an older setup
+        else if (a == L"--test-fetch") g_log = next, fetch = L"1", i++;       // tests: check and download, start nothing
     }
     LocalFree(argv);
     ChooseFace();
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     if (!render.empty()) { TestRender(render); return 0; }
+    if (!fetch.empty()) {
+        releases::Release r;
+        if (!CheckNewer(r)) { Say(L"no newer release than %s", Version().c_str()); return 0; }
+        Say(L"newer: %s, %s (%lld bytes)", Utf16(r.version).c_str(), Utf16(r.url).c_str(), r.size);
+        std::wstring dir = g_log.substr(0, g_log.find_last_of(L"\\/")), err, path = Fetch(r, dir, err);
+        Say(path.empty() ? L"failed: %s" : L"saved: %s", path.empty() ? err.c_str() : path.c_str());
+        return path.empty() ? 1 : 0;
+    }
     if (!detect.empty()) {
         for (auto& f : Detect()) Say(L"%s|%s|%s", f.kind.c_str(), f.dir.c_str(), f.version.empty() ? L"-" : f.version.c_str());
         Say(L"done");
@@ -1089,6 +1220,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     UpdateWindow(g_wnd);
     if (!install.empty()) Start(Norm(install), false);
     else if (!uninstall.empty()) Start(Norm(uninstall), true);
+    else if (!g_admin) { HANDLE t = CreateThread(nullptr, 0, CheckWorker, nullptr, 0, nullptr); if (t) CloseHandle(t); }
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         TranslateMessage(&msg);

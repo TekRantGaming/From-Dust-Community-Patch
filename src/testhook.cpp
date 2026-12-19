@@ -163,6 +163,10 @@ static void Run(char* line) {
         RenderTestUpscaler(atoi(a[1]));
     } else if (!_stricmp(a[0], "rtrace")) {           // rtrace [frames]: every render target change, draw count
         RenderTrace(a[1] ? atoi(a[1]) : 1);
+    } else if (!_stricmp(a[0], "ach") && a[1]) {      // ach <id> [direct|flag]: through the game, straight to the list, or the profile's flag
+        AchievementsTest(atoi(a[1]), !a[2] ? 0 : !_stricmp(a[2], "direct") ? 1 : !_stricmp(a[2], "flag") ? 2 : 0);
+    } else if (!_stricmp(a[0], "achopen")) {          // the Achievements page
+        AchievementsOpen();
     } else if (!_stricmp(a[0], "kbm")) {              // counts as keyboard and mouse use once (controls switch)
         InterlockedExchange(&g_kbm, 1);
     } else if (!_stricmp(a[0], "wheel") && a[1]) {    // wheel <steps>: mouse wheel, 120 per step, + away from you

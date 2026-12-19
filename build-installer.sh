@@ -32,7 +32,7 @@ abs() { (cd "$(dirname "$1")" && echo "$(pwd -W 2>/dev/null || pwd)/$(basename "
 "${B}i686-w64-mingw32-clang++" -std=c++17 -O2 -municode -mwindows -static -static-libgcc -static-libstdc++ \
     -Wno-missing-braces -Wno-unused-function \
     installer/installer.cpp build/installer_res.o -o "build/release/FromDust.CommunityPatch-$V-Automatic-Setup-Windows.exe" \
-    -luser32 -lgdi32 -lshell32 -lole32 -ladvapi32 -lversion -limagehlp
+    -luser32 -lgdi32 -lshell32 -lole32 -ladvapi32 -lversion -limagehlp -lwinhttp
 echo "built build/release/FromDust.CommunityPatch-$V-Automatic-Setup-Windows.exe"
 
 # the zip: the instructions, and the files in a folder to drag into the game's folder

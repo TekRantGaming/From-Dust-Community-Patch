@@ -39,6 +39,7 @@
 #include <type_traits>
 #include <vector>
 #include "../../src/version.h"
+#include "../../src/releases.h"
 
 namespace {
 
@@ -545,7 +546,7 @@ float Text(Canvas& cv, const S& str, float x, float y, float size, int weight, u
 }
 
 // ---- the window's state ------------------------------------------------------------------------------------
-enum Screen { S_MAIN, S_BROWSE, S_WORK, S_DONE, S_ERROR };
+enum Screen { S_MAIN, S_BROWSE, S_WORK, S_DONE, S_ERROR, S_NEWER, S_FETCH };   // S_NEWER: a newer AppImage is out
 enum Hit { H_NONE, H_CLOSE, H_ROW0 = 10, H_BROWSE = 40, H_LAA, H_UNINSTALL, H_PRIMARY, H_SECONDARY, H_HOME = 60, H_DRIVES, H_LIST0 = 100 };
 
 const float LW = 1000, LH = 640;                                 // the layout, in units
@@ -555,6 +556,8 @@ int g_sel = -1, g_focus = H_NONE;
 bool g_laa = true, g_uninstalling, g_padSeen, g_fullscreen;
 float g_progress;
 S g_step, g_error, g_doneDir, g_doneKind;
+releases::Release g_newer;                                      // the check at start found a newer release
+bool g_fetchFailed;                                             // S_ERROR is about downloading it
 std::vector<uint32_t> g_bg;
 int g_bgW, g_bgH;
 
@@ -637,11 +640,12 @@ S PrimaryLabel() {
     if (g_screen == S_BROWSE) return "Use this folder";
     if (g_screen == S_DONE) return g_uninstalling || !IsSteam(g_doneKind) ? "Close" : "Play From Dust";
     if (g_screen == S_ERROR) return "Back";
+    if (g_screen == S_NEWER) return "Get " + g_newer.version;
     if (!SelHasPatch()) return "Install";
     return g_installs[g_sel].version == VERSION ? "Reinstall" : "Update";
 }
 bool PrimaryEnabled() { return g_screen == S_BROWSE ? BrowseHasGame() : g_screen == S_MAIN ? g_sel >= 0 : true; }
-bool HasSecondary() { return g_screen == S_BROWSE || (g_screen == S_DONE && !g_uninstalling && IsSteam(g_doneKind)); }
+bool HasSecondary() { return g_screen == S_BROWSE || g_screen == S_NEWER || (g_screen == S_DONE && !g_uninstalling && IsSteam(g_doneKind)); }
 
 // What can be focused or clicked on the current screen.
 struct Item { int id; RectF r; };
@@ -660,7 +664,7 @@ std::vector<Item> Items(const L& l) {
         for (int i = 0; i < kRows && g_bscroll + i < (int)g_bents.size(); i++) v.push_back({ H_LIST0 + g_bscroll + i, ListRow(l, i) });
         v.push_back({ H_SECONDARY, SecondaryRect(l) });
         if (PrimaryEnabled()) v.push_back({ H_PRIMARY, PrimaryRect(l) });
-    } else if (g_screen == S_DONE || g_screen == S_ERROR) {
+    } else if (g_screen == S_DONE || g_screen == S_ERROR || g_screen == S_NEWER) {
         if (HasSecondary()) v.push_back({ H_SECONDARY, SecondaryRect(l) });
         v.push_back({ H_PRIMARY, PrimaryRect(l) });
     }
@@ -800,16 +804,36 @@ void Render(Canvas& cv) {
             Text(cv, "From Dust is back to how it was. Your saved games are not touched.", l.X(500), l.Y(436), 20 * s, W_NORMAL, kGrey, 1);
         if (HasSecondary()) Button(cv, l, SecondaryRect(l), "Close", F(H_SECONDARY), false);
         Button(cv, l, PrimaryRect(l), PrimaryLabel(), F(H_PRIMARY), true);
+    } else if (g_screen == S_NEWER) {
+        float mx = l.X(500), my = l.Y(250);
+        cv.Ring(mx, my, 30 * s, 3 * s, kGold);
+        cv.Line(mx, my - 14 * s, mx, my + 13 * s, 4 * s, kGold);
+        cv.Line(mx - 11 * s, my + 2 * s, mx, my + 13 * s, 4 * s, kGold);
+        cv.Line(mx + 11 * s, my + 2 * s, mx, my + 13 * s, 4 * s, kGold);
+        Text(cv, "A newer version is out", l.X(500), l.Y(322), 36 * s, W_SEMIBOLD, kWhite, 1);
+        Text(cv, "This installer has version " VERSION ". Version " + g_newer.version + " is on the patch's GitHub page.", l.X(500), l.Y(374), 21 * s, W_NORMAL, kGrey, 1, 820 * s);
+        Text(cv, "Get the newest installer now? It is saved next to this one and starts when it is ready.", l.X(500), l.Y(414), 19 * s, W_NORMAL, kDim, 1, 820 * s);
+        Button(cv, l, SecondaryRect(l), "Use this one", F(H_SECONDARY), false);
+        Button(cv, l, PrimaryRect(l), PrimaryLabel(), F(H_PRIMARY), true);
+    } else if (g_screen == S_FETCH) {
+        Text(cv, "Downloading the newest installer", l.X(500), l.Y(300), 34 * s, W_SEMIBOLD, kWhite, 1);
+        Text(cv, "Version " + g_newer.version + ", from github.com/TekRantGaming/From-Dust-Community-Patch", l.X(500), l.Y(344), 18 * s, W_NORMAL, kDim, 1);
+        RectF bar = l.R(150, 392, 850, 424);
+        cv.RoundRect(bar, 16 * s, Canvas::Pm(255, 255, 255, 0.10f));
+        float p = g_progress < 0 ? 0 : g_progress > 1 ? 1 : g_progress, wd = (bar.x1 - bar.x0) * p;
+        if (wd > 32 * s) cv.RoundRect({ bar.x0, bar.y0, bar.x0 + wd, bar.y1 }, 16 * s, Canvas::Pm(214, 160, 60, 0.85f));
+        Text(cv, g_step, l.X(500), l.Y(462), 19 * s, W_NORMAL, kGrey, 1);
     } else {
-        Text(cv, g_uninstalling ? "The patch could not be removed" : "The patch could not be installed", l.X(500), l.Y(282), 34 * s, W_SEMIBOLD, kWhite, 1);
+        Text(cv, g_fetchFailed ? "The newest installer could not be downloaded" : g_uninstalling ? "The patch could not be removed" : "The patch could not be installed",
+             l.X(500), l.Y(282), 34 * s, W_SEMIBOLD, kWhite, 1);
         Text(cv, g_error, l.X(500), l.Y(350), 21 * s, W_NORMAL, kGrey, 1, 820 * s);
         Button(cv, l, PrimaryRect(l), PrimaryLabel(), F(H_PRIMARY), true);
     }
-    if (g_padSeen && g_screen != S_WORK) {
+    if (g_padSeen && g_screen != S_WORK && g_screen != S_FETCH) {
         float x = l.X(64), y = l.Y(587);
         if (g_screen == S_MAIN && SelHasPatch()) y = l.Y(626);
         x = PadHint(cv, l, x, y, "A", Canvas::Pm(110, 200, 90, 1), "Select");
-        PadHint(cv, l, x, y, "B", Canvas::Pm(220, 90, 80, 1), g_screen == S_BROWSE ? "Up / back" : g_screen == S_MAIN ? "Quit" : "Back");
+        PadHint(cv, l, x, y, "B", Canvas::Pm(220, 90, 80, 1), g_screen == S_BROWSE ? "Up / back" : g_screen == S_MAIN ? "Quit" : g_screen == S_NEWER ? "Use this one" : "Back");
     } else
         Text(cv, "Not affiliated with Ubisoft. From Dust is a trademark of Ubisoft Entertainment.", l.X(500), l.Y(626), 14 * s, W_NORMAL, Canvas::Pm(120, 126, 140, 0.8f), 1);
 }
@@ -896,7 +920,96 @@ void Spawn(const std::vector<S>& argv) {                         // detached: it
     if (p > 0) waitpid(p, nullptr, 0);
 }
 
+// ---- a newer installer --------------------------------------------------------------------------------------
+// At start (the window only), GitHub is asked for the latest release, with curl. When it is newer than
+// this AppImage (someone kept an old copy, or got it elsewhere), the window says so and offers to get
+// the newest one, which is saved next to this one ($APPIMAGE) or in ~/Downloads, and started.
+S g_pretend;                                                    // tests: --pretend-version
+S Version() { return g_pretend.empty() ? S(VERSION) : g_pretend; }
+// Runs curl with these arguments; its output, or false.
+bool Curl(std::vector<S> args, S* out) {
+    int fd[2];
+    if (pipe(fd)) return false;
+    pid_t p = fork();
+    if (p == 0) {
+        close(fd[0]);
+        dup2(fd[1], 1);
+        int n = open("/dev/null", O_RDWR);
+        dup2(n, 0); dup2(n, 2);
+        args.insert(args.begin(), { "curl", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "6", "-A", "FromDust-CommunityPatch" });
+        std::vector<char*> a;
+        for (auto& x : args) a.push_back((char*)x.c_str());
+        a.push_back(nullptr);
+        execvp(a[0], a.data());
+        _exit(127);
+    }
+    close(fd[1]);
+    if (p < 0) { close(fd[0]); return false; }
+    char b[16384];
+    for (ssize_t n; (n = read(fd[0], b, sizeof b)) > 0;) if (out && out->size() < (2u << 20)) out->append(b, n);
+    close(fd[0]);
+    int st = 0;
+    waitpid(p, &st, 0);
+    return WIFEXITED(st) && WEXITSTATUS(st) == 0;
+}
+bool CheckNewer(releases::Release& r) {
+    S j;
+    if (!Curl({ "--max-time", "15", releases::kLatest }, &j) || !releases::Parse(j, releases::kLinuxSetup, r)) return false;
+    return releases::Compare(r.version.c_str(), Version().c_str()) > 0 && r.size > 0;
+}
+std::atomic<bool> g_newerFound, g_fetched;
+std::atomic<long long> g_fetchBytes;
+S g_newPath;
+// The newest AppImage into the folder of this one (or ~/Downloads, or ~); its path, or "" and `err`.
+S Fetch(const releases::Release& r, S& err) {
+    S name = r.url.substr(r.url.rfind('/') + 1);
+    if (name.empty() || name.find_first_of("/\\") != S::npos || name[0] == '.') name = "FromDust.CommunityPatch-Automatic-Setup-Linux.AppImage";
+    const char* ai = getenv("APPIMAGE");
+    std::vector<S> dirs;
+    if (ai && *ai) dirs.push_back(Parent(ai));
+    dirs.push_back(Join(g_home, "Downloads"));
+    dirs.push_back(g_home);
+    for (auto& d : dirs) {
+        if (!IsDir(d) || access(d.c_str(), W_OK)) continue;
+        S path = Join(d, name), part = path + ".part";
+        std::atomic<bool> done(false);
+        std::thread watch([&] {                                     // the progress: the part's size
+            while (!done) { struct stat st; if (!stat(part.c_str(), &st)) g_fetchBytes = st.st_size; usleep(100000); }
+        });
+        bool ok = Curl({ "--max-time", "600", "-o", part, r.url }, nullptr);
+        done = true;
+        watch.join();
+        struct stat st;
+        uint8_t magic[4] = {};
+        if (FILE* f = fopen(part.c_str(), "rb")) { if (fread(magic, 1, 4, f) != 4) magic[0] = 0; fclose(f); }
+        if (!ok || stat(part.c_str(), &st) || st.st_size != r.size || memcmp(magic, "\x7f" "ELF", 4)) {
+            unlink(part.c_str());
+            err = ok ? "The download is not the installer it should be." : "The download did not complete. Check your internet connection (and that curl is installed), then try again.";
+            return "";
+        }
+        chmod(part.c_str(), 0755);
+        if (rename(part.c_str(), path.c_str())) { unlink(part.c_str()); continue; }
+        return path;
+    }
+    err = "The newest installer could not be saved.";
+    return "";
+}
+void GetNewer() {
+    g_screen = S_FETCH;
+    g_progress = 0;
+    g_fetchBytes = 0;
+    g_step.clear();
+    g_fetched = false;
+    std::thread([] {
+        S err, path = Fetch(g_newer, err);
+        { std::lock_guard<std::mutex> lk(g_mx); g_newPath = path; g_error = err; }
+        g_fetched = true;
+    }).detach();
+}
+
 void Back() {
+    if (g_screen == S_NEWER) { g_screen = S_MAIN; g_focus = g_sel >= 0 ? H_PRIMARY : H_BROWSE; return; }
+    if (g_screen == S_ERROR && g_fetchFailed) { g_fetchFailed = false; g_screen = S_MAIN; g_focus = g_sel >= 0 ? H_PRIMARY : H_BROWSE; return; }
     if (g_screen == S_BROWSE) {
         if (g_bdir != "/" && !g_bents.empty() && g_focus >= H_LIST0) { OpenDir(Parent(g_bdir)); return; }
         g_screen = S_MAIN;
@@ -908,6 +1021,7 @@ void Back() {
 
 void Click(int hit) {
     if (hit == H_CLOSE) { g_quit = true; return; }
+    if (g_screen == S_NEWER) { if (hit == H_PRIMARY) GetNewer(); else if (hit == H_SECONDARY) Back(); return; }
     if (g_screen == S_MAIN) {
         if (hit >= H_ROW0 && hit < H_ROW0 + 3) g_sel = hit - H_ROW0;
         else if (hit == H_BROWSE) { g_screen = S_BROWSE; OpenDir(g_home); }
@@ -1055,9 +1169,10 @@ int RunWindow() {
     int lastAxisX = 0, lastAxisY = 0;
     Rescan("");
     g_focus = g_sel >= 0 ? H_PRIMARY : H_BROWSE;
+    std::thread([] { releases::Release r; if (CheckNewer(r)) { g_newer = r; g_newerFound = true; } }).detach();
     uint8_t ev[128];
     while (!g_quit) {
-        int got = sdl.WaitEventTimeout(ev, g_screen == S_WORK ? 33 : 250);
+        int got = sdl.WaitEventTimeout(ev, g_screen == S_WORK || g_screen == S_FETCH ? 33 : 250);
         int ow = 0, oh = 0, ww = 1, wh = 1;
         sdl.GetRendererOutputSize(ren, &ow, &oh);
         sdl.GetWindowSize(win, &ww, &wh);
@@ -1065,7 +1180,7 @@ int RunWindow() {
         L l = Layout(ow, oh);
         for (; got; got = sdl.PollEvent(ev)) {
             uint32_t type = At<uint32_t>(ev, 0);
-            bool busy = g_screen == S_WORK;
+            bool busy = g_screen == S_WORK || g_screen == S_FETCH;
             if (type == 0x100) { if (!busy) g_quit = true; }
             else if (type == 0x200) dirty = true;                       // window: shown, resized, exposed
             else if (type == 0x300 && !busy) {                         // key
@@ -1111,6 +1226,19 @@ int RunWindow() {
                     last = dir;
                     if (dir) { g_padSeen = true; axis ? Nav(l, 0, dir) : Nav(l, dir, 0); dirty = true; }
                 }
+            }
+        }
+        if (g_newerFound.exchange(false) && g_screen == S_MAIN) { g_screen = S_NEWER; g_focus = H_PRIMARY; dirty = true; }
+        if (g_screen == S_FETCH) {
+            float p = g_newer.size > 0 ? (float)((double)g_fetchBytes / g_newer.size) : 0;
+            char b[64];
+            snprintf(b, sizeof b, "%d%% of %.1f MB", (int)(p * 100), g_newer.size / 1048576.0);
+            if (p != g_progress) { g_progress = p; g_step = b; dirty = true; }
+            if (g_fetched) {
+                S path;
+                { std::lock_guard<std::mutex> lk(g_mx); path = g_newPath; }
+                if (path.empty()) { g_screen = S_ERROR; g_fetchFailed = true; g_focus = H_PRIMARY; dirty = true; }
+                else { Spawn({ path }); g_quit = true; }
             }
         }
         if (g_screen == S_WORK) {
@@ -1196,6 +1324,14 @@ void TestRender(const S& dir) {
     g_uninstalling = false;
     g_screen = S_ERROR; g_error = "From Dust is running. Close the game, then try again.";
     shot("screen-error.bmp");
+    g_newer.version = "1.0.4"; g_newer.size = 7340032;
+    g_screen = S_NEWER; g_focus = H_PRIMARY;
+    shot("screen-newer.bmp");
+    g_screen = S_FETCH; g_progress = 0.4f; g_step = "40% of 7.0 MB";
+    shot("screen-fetch.bmp");
+    g_screen = S_ERROR; g_fetchFailed = true; g_error = "The download did not complete. Check your internet connection (and that curl is installed), then try again.";
+    shot("screen-fetch-error.bmp");
+    g_fetchFailed = false;
     std::vector<uint32_t> icon(256 * 256, 0);
     Canvas ic = { icon.data(), 256, 256 };
     DrawIcon(ic);
@@ -1215,7 +1351,7 @@ S SelfDir() {
 int main(int argc, char** argv) {
     signal(SIGPIPE, SIG_IGN);
     S render, install, uninstall;
-    bool detect = false;
+    bool detect = false, fetch = false;
     const char* h = getenv("HOME");
     g_home = h ? h : "/";
     g_payload = Join(SelfDir(), "payload");
@@ -1230,6 +1366,8 @@ int main(int argc, char** argv) {
         else if (a == "--home") g_home = next, i++;
         else if (a == "--steam-root") g_steamRoot = next, i++;
         else if (a == "--payload") g_payload = next, i++;
+        else if (a == "--pretend-version") g_pretend = next, i++;        // tests: as if this were an older installer
+        else if (a == "--test-fetch") fetch = true;                      // tests: check and download, start nothing
         else if (a == "--help" || a == "-h") {
             printf("From Dust Community Patch %s by TRG\n\n"
                    "  (no arguments)          the installer's window\n"
@@ -1241,6 +1379,14 @@ int main(int argc, char** argv) {
     }
     g_font.Load(Join(g_payload, "font.bin"));
     if (!render.empty()) { TestRender(render); return 0; }
+    if (fetch) {
+        releases::Release r;
+        if (!CheckNewer(r)) { printf("no newer release than %s\n", Version().c_str()); return 0; }
+        printf("newer: %s, %s (%lld bytes)\n", r.version.c_str(), r.url.c_str(), r.size);
+        S err, path = Fetch(r, err);
+        printf(path.empty() ? "failed: %s\n" : "saved: %s\n", path.empty() ? err.c_str() : path.c_str());
+        return path.empty() ? 1 : 0;
+    }
     if (detect) {
         for (auto& f : Detect()) {
             printf("%s\t%s\t%s\n", f.kind.c_str(), f.dir.c_str(), f.version.empty() ? "not installed" : ("patch " + f.version).c_str());

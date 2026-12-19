@@ -15,9 +15,11 @@
 // Backspace and Enter on the game's DirectInput keyboard, where its text box reads them. A key on the
 // real keyboard closes it; B hides it and Y brings it back.
 #include "common.h"
+#include "update.h"
 #include <d3d9.h>
 #include <xinput.h>
 #include <math.h>
+#include <vector>
 
 void FrameSetFps(int fps);
 
@@ -185,6 +187,7 @@ static const Item kItems[] = {
     { 8, K_LIST, "General", "Offline", "Start without Ubisoft Connect", "Always: Ubisoft Connect is never needed. Saved games kept only in Ubisoft's cloud are not loaded: to get them, choose When saved games work offline and sign in once.", "2", LIST(kOffline) },
     { 8, K_BOOL, "General", "PerformanceCores", "Fast cores only", "On processors with fast and slow cores, use only the fast ones (if there are at least four).", "1", BOOL_ },
     { 8, K_BOOL, "General", "WorkerPriority", "Normal thread priority", "Run the simulation's threads at normal priority instead of below normal.", "1", BOOL_ },
+    { 8, K_BOOL, "General", "UpdateCheck", "Check for updates", "At every start, ask GitHub whether a newer version of the patch is out, and offer to install it from the main menu. Nothing else is sent.", "1", BOOL_ },
     { 8, K_BOOL, "General", "Log", "Write a log", "Write FromDust.CommunityPatch.log next to the game.", "1", BOOL_ },
     { 8, K_BOOL, "General", "Diagnostics", "Diagnostics", "Add a summary to the log every ten seconds. F10 shows the pointer, F11 switches 30 and 60 FPS.", "0", BOOL_ },
     { 8, K_BOOL, "General", "HangDump", "Save a dump when the game hangs", "After 8 seconds without response. These files can contain your Windows user name.", "0", BOOL_ },
@@ -199,7 +202,7 @@ enum { B_BACK, B_DEFAULTS, B_APPLY };
 enum { VISIBLE = 13 };                              // rows in the panel
 
 bool g_enabled, g_open, g_release;
-int g_page;                                         // 0 Community Patch Settings, 1 More from TRG Studios, 2 keyboard
+int g_page;                                         // 0 Community Patch Settings, 1 More from TRG Studios, 2 keyboard, 4 update, 5 achievements
 int g_pfocus, g_pcol;                               // the projects page: 0 featured, 1.. grid, then banner and Back; the grid column                  // release: blocking until everything is let go
 DWORD g_closedAt;
 char g_cur[ITEMS][VAL], g_saved[ITEMS][VAL];
@@ -226,6 +229,8 @@ struct View {
     int shift;                                      // the keyboard: 0, 1 the next letter, 2 all
     LONG artVersion;
     char help[600], note[120];
+    UpdateStatus upd;                               // page 4
+    uint32_t achMask;                               // page 5: the achievements unlocked
 };
 CRITICAL_SECTION g_cs;
 View g_view;
@@ -408,8 +413,12 @@ void PublishProjects() {
 }
 
 void PublishKeyboard();
+void PublishUpdate();
+void PublishAch();
 void Publish() {
+    if (g_page == 5) { PublishAch(); return; }
     if (g_page == 1) { PublishProjects(); return; }
+    if (g_page == 4) { PublishUpdate(); return; }
     if (g_page == 2) { PublishKeyboard(); return; }
     View v = {};
     int idx[ITEMS], n = TabItems(g_tab, idx);
@@ -572,6 +581,61 @@ void ProjDo(Cmd c) {
     g_pfocus = f;
 }
 
+// ---- the update page ---------------------------------------------------------------------------
+// Offered once the main menu is up (SettingsFrame): Update now, Later, Skip this version; then the
+// download's progress; then Restart the game.
+int g_ufocus;
+bool g_uShown;                                      // offered once a session
+
+int UpdButtons(const UpdateStatus& u, const char** labels) {
+    static const char* const avail[] = { "Update now", "Later", "Skip this version" }, *ready[] = { "Restart the game", "Later" },
+                             *failed[] = { "Try again", "Close" };
+    const char* const* l = u.state == UPD_AVAILABLE ? avail : u.state == UPD_READY ? ready : u.state == UPD_FAILED ? failed : nullptr;
+    int n = u.state == UPD_AVAILABLE ? 3 : l ? 2 : 0;
+    for (int i = 0; i < n; i++) labels[i] = l[i];
+    return n;
+}
+
+void UpdPress(int b) {
+    UpdateStatus u;
+    UpdateStatusGet(&u);
+    if (u.state == UPD_AVAILABLE) {
+        if (b == 0) UpdateInstall();
+        else { if (b == 2) UpdateSkip(); Close(); }
+    } else if (u.state == UPD_READY) {
+        if (b == 0) UpdateRestart();
+        else Close();
+    } else if (u.state == UPD_FAILED) {
+        if (b == 0) UpdateInstall();
+        else Close();
+    }
+    g_ufocus = 0;
+}
+
+void UpdDo(Cmd c) {
+    UpdateStatus u;
+    UpdateStatusGet(&u);
+    const char* l[3];
+    int n = UpdButtons(u, l);
+    if (!n) return;                                 // downloading: nothing to choose
+    if (g_ufocus >= n) g_ufocus = 0;
+    if (c == C_LEFT || c == C_UP) g_ufocus = (g_ufocus + n - 1) % n;
+    else if (c == C_RIGHT || c == C_DOWN) g_ufocus = (g_ufocus + 1) % n;
+    else if (c == C_OK) UpdPress(g_ufocus);
+    else if (c == C_BACK) UpdPress(1);              // Later, Close
+}
+
+void PublishUpdate() {
+    View v = {};
+    v.page = 4;
+    v.pfocus = g_ufocus;
+    UpdateStatusGet(&v.upd);
+    v.upd.progress = (int)(v.upd.progress * 200) / 200.f;  // a new picture every half per cent, not every packet
+    v.padHints = g_padHints;
+    v.prompts = PadPromptStyle();
+    PublishView(v);
+}
+
 // ---- the on-screen keyboard ---------------------------------------------------------------------
 // 40 character keys in four rows of ten, then Shift, Space, Delete and Done, two, four, two and two
 // keys wide.
@@ -697,10 +761,49 @@ void PublishHint() {
     PublishView(v);
 }
 
+// ---- the achievements page (page 5) ---------------------------------------------------------------
+enum { A_COLS = 2 };
+int g_afocus, g_acol;                               // 0.. the achievements, ACH_COUNT Back; the column
+void PublishAch() {
+    View v = {};
+    v.page = 5;
+    v.pfocus = g_afocus;
+    v.artVersion = AchievementsIconVersion();           // redrawn when an icon arrives
+    v.padHints = g_padHints;
+    v.prompts = PadPromptStyle();
+    v.achMask = AchievementsMask();
+    PublishView(v);
+}
+void AchDo(Cmd c) {
+    int f = g_afocus, rows = (ACH_COUNT + A_COLS - 1) / A_COLS;
+    switch (c) {
+    case C_UP:
+        if (f == ACH_COUNT) f = (rows - 1) * A_COLS + g_acol;
+        else if (f >= A_COLS) f -= A_COLS;
+        break;
+    case C_DOWN:
+        if (f < ACH_COUNT) f = f + A_COLS < ACH_COUNT ? f + A_COLS : ACH_COUNT;
+        break;
+    case C_LEFT:
+    case C_RIGHT:
+        if (f < ACH_COUNT) f = f / A_COLS * A_COLS + (f % A_COLS + (c == C_RIGHT ? 1 : A_COLS - 1)) % A_COLS;
+        break;
+    case C_OK:
+        if (f == ACH_COUNT) Close();
+        break;
+    case C_BACK: Close(); return;
+    default: break;
+    }
+    g_afocus = f > ACH_COUNT ? ACH_COUNT : f;
+    if (g_afocus < ACH_COUNT) g_acol = g_afocus % A_COLS;
+}
+
 void Do(Cmd c) {
     if (c == C_NONE) return;
+    if (g_page == 5) { AchDo(c); return; }
     if (g_page == 1) { ProjDo(c); return; }
     if (g_page == 2) { KbDo(c); return; }
+    if (g_page == 4) { UpdDo(c); return; }
     int idx[ITEMS], n = TabItems(g_tab, idx);
     if (g_capture >= 0) {                                // waiting for a key: B cancels, nothing else
         if (c == C_BACK) g_capture = -1;
@@ -782,8 +885,20 @@ RectF PTilePic(const Layout& l, int i) {
     return { l.X(x), l.Y(y), l.X(x + w), l.Y(y + h) };
 }
 RectF PTile(const Layout& l, int i) { RectF r = PTilePic(l, i); r.y1 += 80 * l.s; return r; }
+// the achievements page: two columns of six cards
+RectF ACard(const Layout& l, int i) {
+    float x = i % A_COLS ? 20.f : -720.f, y = 196.f + (i / A_COLS) * 124.f;
+    return { l.X(x), l.Y(y), l.X(x + 700), l.Y(y + 110) };
+}
 RectF PBannerRect(const Layout& l) { return { l.X(-720), l.Y(832), l.X(720), l.Y(914) }; }
 RectF ConfirmButton(const Layout& l, int k) { float x = k == 0 ? -250 : 30; return { l.X(x), l.Y(588), l.X(x + 220), l.Y(640) }; }
+// the update page
+RectF UPanel(const Layout& l) { return { l.X(-600), l.Y(230), l.X(600), l.Y(850) }; }
+RectF UButton(const Layout& l, int i, int n) {
+    const float w = 330, gap = 30, x = -(n * w + (n - 1) * gap) / 2 + i * (w + gap);
+    return { l.X(x), l.Y(752), l.X(x + w), l.Y(808) };
+}
+RectF UBar(const Layout& l) { return { l.X(-500), l.Y(680), l.X(500), l.Y(716) }; }
 // the keyboard: at the bottom of the screen, under the game's text box
 Layout KbLayout(int w, int h) { Layout l; l.init(w, h); l.oy = h - 1080 * l.s; return l; }
 const float kKbTop = 664, kKbPitch = 74, kKbKeyH = 64, kKbColW = 108;
@@ -852,6 +967,28 @@ void HandleMouse() {
                 return;
             }
         if (click && !KbPanel(l).in(x, y)) KbClose(true, "clicked outside");
+        return;
+    }
+    if (g_page == 5) {
+        int hit = -1;
+        for (int i = 0; i < ACH_COUNT; i++) if (ACard(l, i).in(x, y)) hit = i;
+        if (ButtonRect(l, B_BACK).in(x, y)) hit = ACH_COUNT;
+        if (hit < 0) return;
+        g_afocus = hit;
+        if (hit < ACH_COUNT) g_acol = hit % A_COLS;
+        if (click && hit == ACH_COUNT) Close();
+        return;
+    }
+    if (g_page == 4) {
+        UpdateStatus u;
+        UpdateStatusGet(&u);
+        const char* lb[3];
+        int n = UpdButtons(u, lb);
+        for (int b = 0; b < n; b++)
+            if (UButton(l, b, n).in(x, y)) {
+                g_ufocus = b;
+                if (click) UpdPress(b);
+            }
         return;
     }
     if (g_page == 1) {
@@ -1158,6 +1295,7 @@ void ChooseFont() {
 
 // Text through GDI: drawn white on black, then laid on the canvas in its colour.
 // align: 0 left, 1 centre, 2 right of x; y is the middle of the first line. wrap: width, or 0.
+float TextWidth(const char* s, float size, int weight);
 void Text(Canvas& cv, const char* s, float x, float y, float size, int weight, uint32_t color, int align, float wrap = 0) {
     if (!s || !*s) return;
     wchar_t ws[256];
@@ -1333,8 +1471,177 @@ void RenderHint(const View& v, Canvas& cv) {
     Text(cv, text, l.X(0), l.Y(1028), 22 * s, FW_SEMIBOLD, Canvas::Pm(235, 235, 235, 1), 1);
 }
 
+void RenderUpdate(const View& v, Canvas& cv) {
+    Layout l;
+    l.init(cv.w, cv.h);
+    const float s = l.s;
+    const uint32_t white = Canvas::Pm(255, 255, 255, 1), grey = Canvas::Pm(200, 200, 200, 1), dim = Canvas::Pm(140, 140, 140, 1);
+    const uint32_t gold = Canvas::Pm(255, 214, 140, 1);
+    const UpdateStatus& u = v.upd;
+    cv.Fill(Canvas::Pm(4, 6, 10, 0.78f));
+    cv.RoundRect(UPanel(l), 28 * s, Canvas::Pm(14, 16, 20, 0.96f));
+    const char* title = u.state == UPD_READY ? "Update installed" : u.state == UPD_FAILED ? "The update did not work"
+                      : u.state == UPD_AVAILABLE ? "An update is available" : "Updating";
+    Text(cv, title, l.X(0), l.Y(300), 50 * s, FW_SEMIBOLD, white, 1);
+    char line[200];
+    if (u.state == UPD_READY) _snprintf(line, sizeof line - 1, "Community Patch %s is installed. Restart the game to use it.", u.version);
+    else if (u.state == UPD_FAILED) _snprintf(line, sizeof line - 1, "Nothing was changed: %s.", u.error);
+    else _snprintf(line, sizeof line - 1, "Community Patch %s is out. You have %s.", u.version, u.current);
+    line[sizeof line - 1] = 0;
+    Text(cv, line, l.X(0), l.Y(370), 27 * s, FW_NORMAL, u.state == UPD_FAILED ? gold : grey, 1, 1080 * s);
+    if (u.nNotes && u.state != UPD_FAILED) {
+        Text(cv, "What's new", l.X(-500), l.Y(440), 24 * s, FW_SEMIBOLD, gold, 0);
+        float y = 487, wrapW = 1010;                      // a note takes one or two lines, wrapped in the panel
+        for (int i = 0; i < u.nNotes; i++) {
+            int lines = TextWidth(u.notes[i], 22, FW_NORMAL) > wrapW - 8 ? 2 : 1;
+            if (y + (lines - 1) * 30 > 650) break;          // no room above the buttons
+            cv.RoundRect({ l.X(-494), l.Y(y - 4), l.X(-486), l.Y(y + 4) }, 4 * s, grey);
+            Text(cv, u.notes[i], l.X(-470), l.Y(y), 22 * s, FW_NORMAL, grey, 0, wrapW * s);
+            y += lines * 30 + 10;
+        }
+    }
+    if (u.state == UPD_DOWNLOADING || u.state == UPD_INSTALLING || u.state == UPD_READY) {
+        RectF bar = UBar(l);
+        cv.RoundRect(bar, 18 * s, Canvas::Pm(0, 0, 0, 0.6f));
+        float wd = (bar.x1 - bar.x0) * u.progress;
+        if (wd > 0) cv.RoundRect({ bar.x0, bar.y0, bar.x0 + (wd < 36 * s ? 36 * s : wd), bar.y1 }, 18 * s, Canvas::Pm(214, 160, 60, 0.9f));
+        char p[64];
+        _snprintf(p, sizeof p - 1, u.state == UPD_DOWNLOADING ? "Downloading... %d%%" : u.state == UPD_INSTALLING ? "Installing... %d%%" : "Done", (int)(u.progress * 100));
+        p[sizeof p - 1] = 0;
+        Text(cv, p, l.X(0), (bar.y0 + bar.y1) / 2, 22 * s, FW_SEMIBOLD, white, 1);
+    }
+    const char* lb[3];
+    int n = UpdButtons(u, lb);
+    for (int b = 0; b < n; b++) Button(cv, l, UButton(l, b, n), lb[b], v.pfocus == b);
+    if (u.state == UPD_AVAILABLE)
+        Text(cv, "Your settings are kept. The update is downloaded from the patch's GitHub page.", l.X(0), l.Y(830 - 4), 19 * s, FW_NORMAL, dim, 1);
+    const char* hint;
+    if (!n) hint = "";
+    else if (!v.padHints) hint = "Arrows: choose      Enter: select      Esc: later";
+    else if (v.prompts == PROMPTS_PLAYSTATION) hint = "D-pad: choose      Cross: select      Circle: later";
+    else hint = "D-pad: choose      A: select      B: later";
+    Text(cv, hint, l.X(0), l.Y(1050), 20 * s, FW_NORMAL, dim, 1);
+}
+
+// ---- achievements: the page and the notification --------------------------------------------------
+// The notification and the orb follow the TRG ports' achievement toast (TRG Launcher).
+RectF Circle(float cx, float cy, float r) { return { cx - r, cy - r, cx + r, cy + r }; }
+float RCov(const RectF& r, float rad, float fx, float fy) {        // RoundRect's coverage of a pixel
+    float dx = fx < r.x0 + rad ? r.x0 + rad - fx : fx > r.x1 - rad ? fx - (r.x1 - rad) : 0;
+    float dy = fy < r.y0 + rad ? r.y0 + rad - fy : fy > r.y1 - rad ? fy - (r.y1 - rad) : 0;
+    float cov = fminf(fminf(fx - r.x0 + 0.5f, r.x1 - fx + 0.5f), 1.f) * fminf(fminf(fy - r.y0 + 0.5f, r.y1 - fy + 0.5f), 1.f);
+    if (dx > 0 && dy > 0) cov = fminf(cov, rad + 0.5f - sqrtf(dx * dx + dy * dy));
+    return cov < 0 ? 0 : cov > 1 ? 1 : cov;
+}
+// The outline of a rounded rectangle, wd wide, inside r.
+void RoundRing(Canvas& cv, RectF r, float rad, float wd, uint32_t c) {
+    RectF in = { r.x0 + wd, r.y0 + wd, r.x1 - wd, r.y1 - wd };
+    float ir = rad > wd ? rad - wd : 0;
+    int x0 = (int)floorf(r.x0), x1 = (int)ceilf(r.x1), y0 = (int)floorf(r.y0), y1 = (int)ceilf(r.y1);
+    for (int y = y0 < 0 ? 0 : y0; y < y1 && y < cv.h; y++)
+        for (int x = x0 < 0 ? 0 : x0; x < x1 && x < cv.w; x++) {
+            float fx = x + 0.5f, fy = y + 0.5f, cov = RCov(r, rad, fx, fy) - RCov(in, ir, fx, fy);
+            if (cov > 0) cv.px[y * cv.w + x] = Canvas::Over(c, cv.px[y * cv.w + x], (int)(cov * 256));
+        }
+}
+void Trophy(Canvas& cv, float cx, float cy, float k, uint32_t c) {
+    RoundRing(cv, Circle(cx - 0.5f * k, cy - 0.28f * k, 0.24f * k), 0.24f * k, 0.09f * k, c);   // handles
+    RoundRing(cv, Circle(cx + 0.5f * k, cy - 0.28f * k, 0.24f * k), 0.24f * k, 0.09f * k, c);
+    cv.RoundRect({ cx - 0.5f * k, cy - 0.6f * k, cx + 0.5f * k, cy + 0.2f * k }, 0.5f * k, c);   // the cup
+    cv.RoundRect({ cx - 0.5f * k, cy - 0.6f * k, cx + 0.5f * k, cy - 0.2f * k }, 0.06f * k, c);
+    cv.RoundRect({ cx - 0.1f * k, cy + 0.1f * k, cx + 0.1f * k, cy + 0.44f * k }, 0, c);         // stem and base
+    cv.RoundRect({ cx - 0.36f * k, cy + 0.42f * k, cx + 0.36f * k, cy + 0.6f * k }, 0.06f * k, c);
+}
+void Padlock(Canvas& cv, float cx, float cy, float k, uint32_t c) {
+    RoundRing(cv, { cx - 0.3f * k, cy - 0.62f * k, cx + 0.3f * k, cy + 0.1f * k }, 0.3f * k, 0.12f * k, c);
+    cv.RoundRect({ cx - 0.46f * k, cy - 0.08f * k, cx + 0.46f * k, cy + 0.58f * k }, 0.12f * k, c);
+}
+// The orb: green with the achievement's Xbox 360 icon when unlocked, grey with the icon greyed and a
+// padlock when not. Without the icon: a trophy, or a padlock.
+void Orb(Canvas& cv, float cx, float cy, float rr, float s, bool on, int id) {
+    cv.RoundRect(Circle(cx, cy, rr + 2 * s), rr + 2 * s, Canvas::Pm(0, 0, 0, 80 / 255.f));
+    cv.RoundRect(Circle(cx, cy, rr), rr, on ? Canvas::Pm(124, 194, 66, 1) : Canvas::Pm(76, 78, 84, 1));
+    float d = rr * 0.86f;
+    cv.RoundRect(Circle(cx, cy, d), d, on ? Canvas::Pm(18, 22, 18, 1) : Canvas::Pm(22, 23, 26, 1));
+    const uint32_t* px;
+    int w, h;
+    AchievementsIconLock();
+    bool icon = AchievementsIcon(id, !on, &px, &w, &h);
+    if (icon) {
+        float ir = rr * 0.80f;
+        cv.Image(Circle(cx, cy, ir), px, w, h, ir);
+    }
+    AchievementsIconUnlock();
+    if (icon && !on) {                                   // a padlock badge at the bottom right
+        float bx = cx + rr * 0.68f, by = cy + rr * 0.68f, br = rr * 0.44f;
+        cv.RoundRect(Circle(bx, by, br + 1.5f * s), br + 1.5f * s, Canvas::Pm(110, 112, 120, 1));
+        cv.RoundRect(Circle(bx, by, br), br, Canvas::Pm(34, 36, 40, 1));
+        Padlock(cv, bx, by + br * 0.04f, br * 0.66f, Canvas::Pm(225, 227, 232, 1));
+    } else if (!icon && on) Trophy(cv, cx, cy, rr * 0.52f, Canvas::Pm(124, 194, 66, 1));
+    else if (!icon) Padlock(cv, cx, cy, rr * 0.5f, Canvas::Pm(118, 120, 128, 1));
+    float rg = rr + 0.75f * s;
+    RoundRing(cv, Circle(cx, cy, rg), rg, 1.5f * s, on ? Canvas::Pm(190, 240, 140, 180 / 255.f) : Canvas::Pm(150, 150, 158, 0.5f));
+}
+
+void RenderAch(const View& v, Canvas& cv) {
+    Layout l;
+    l.init(cv.w, cv.h);
+    const float s = l.s;
+    const uint32_t white = Canvas::Pm(255, 255, 255, 1), grey = Canvas::Pm(190, 190, 190, 1), dim = Canvas::Pm(140, 140, 140, 1);
+    const uint32_t gold = Canvas::Pm(255, 200, 96, 1), green = Canvas::Pm(150, 214, 96, 1);
+    int n;
+    const AchInfo* a = AchievementsList(&n);
+    int got = 0, pts = 0, total = 0;
+    for (int i = 0; i < n; i++) {
+        total += a[i].points;
+        if (v.achMask >> i & 1) got++, pts += a[i].points;
+    }
+    cv.Fill(Canvas::Pm(4, 6, 10, 0.92f));
+    Text(cv, "Achievements", l.X(0), l.Y(74), 60 * s, FW_SEMIBOLD, white, 1);
+    char line[128];
+    _snprintf(line, sizeof line - 1, "%d of %d unlocked      %d of %d G", got, n, pts, total);
+    line[sizeof line - 1] = 0;
+    Text(cv, line, l.X(0), l.Y(124), 24 * s, FW_NORMAL, grey, 1);
+    RectF bar = { l.X(-300), l.Y(150), l.X(300), l.Y(160) };
+    cv.RoundRect(bar, 5 * s, Canvas::Pm(255, 255, 255, 0.12f));
+    if (pts && total) cv.RoundRect({ bar.x0, bar.y0, bar.x0 + (bar.x1 - bar.x0) * pts / total, bar.y1 }, 5 * s, Canvas::Pm(124, 194, 66, 1));
+    for (int i = 0; i < n; i++) {
+        RectF c = ACard(l, i);
+        bool on = (v.achMask >> i & 1) != 0, focus = v.pfocus == i;
+        if (focus) cv.RoundRect({ c.x0 - 5 * s, c.y0 - 5 * s, c.x1 + 5 * s, c.y1 + 5 * s }, 23 * s, gold);
+        cv.RoundRect(c, 18 * s, on ? Canvas::Pm(26, 33, 24, 1) : Canvas::Pm(20, 22, 27, 1));
+        Orb(cv, c.x0 + 58 * s, (c.y0 + c.y1) / 2, 36 * s, s, on, i);
+        Text(cv, a[i].name, c.x0 + 114 * s, c.y0 + 32 * s, 27 * s, FW_SEMIBOLD, on ? white : Canvas::Pm(205, 205, 205, 1), 0);
+        Text(cv, a[i].desc, c.x0 + 114 * s, c.y0 + 64 * s, 19 * s, FW_NORMAL, on ? grey : dim, 0, 440 * s);
+        char g[16];
+        _snprintf(g, sizeof g - 1, "%d G", a[i].points);
+        g[sizeof g - 1] = 0;
+        Text(cv, g, c.x1 - 24 * s, c.y0 + 32 * s, 25 * s, FW_SEMIBOLD, on ? green : dim, 2);
+        char when[32] = "Locked";
+        if (on) {
+            ULARGE_INTEGER u;
+            u.QuadPart = (ULONGLONG)AchievementWhen(i) * 10000000ull + 116444736000000000ull;
+            FILETIME ft = { u.LowPart, u.HighPart }, lt;
+            SYSTEMTIME st;
+            static const char* const mon[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+            if (AchievementWhen(i) > 1 && FileTimeToLocalFileTime(&ft, &lt) && FileTimeToSystemTime(&lt, &st) && st.wMonth >= 1 && st.wMonth <= 12)
+                _snprintf(when, sizeof when - 1, "%d %s %d", st.wDay, mon[st.wMonth - 1], st.wYear);
+            else strcpy(when, "Unlocked");
+        }
+        Text(cv, when, c.x1 - 24 * s, c.y0 + 66 * s, 18 * s, FW_NORMAL, dim, 2);
+    }
+    Button(cv, l, ButtonRect(l, B_BACK), "Back", v.pfocus == ACH_COUNT);
+    const char* hint;
+    if (!v.padHints) hint = "Arrows: choose      Esc: back";
+    else if (v.prompts == PROMPTS_PLAYSTATION) hint = "D-pad: choose      Circle: back";
+    else hint = "D-pad: choose      B: back";
+    Text(cv, hint, l.X(0), l.Y(1050), 20 * s, FW_NORMAL, dim, 1);
+}
+
 void Render(const View& v, Canvas& cv) {
+    if (v.page == 5) { RenderAch(v, cv); return; }
     if (v.page == 1) { RenderProjects(v, cv); return; }
+    if (v.page == 4) { RenderUpdate(v, cv); return; }
     if (v.page == 2) { RenderKeyboard(v, cv); return; }
     if (v.page == 3) { RenderHint(v, cv); return; }
     Layout l;
@@ -1516,13 +1823,189 @@ void Draw(IDirect3DDevice9* d) {
     bb->Release();
 }
 
+// ---- the achievement notification -----------------------------------------------------------------
+// Bottom centre, over everything: drawn on its own texture, made again only while it moves.
+IDirect3DTexture9* g_ttex;
+IDirect3DDevice9* g_ttexDev;
+int g_ttW, g_ttH, g_tcw, g_tch;                        // the texture, and the canvas in it
+uint32_t* g_tpx;
+size_t g_tpxCap;
+long long g_tkey = -1;                                 // what the texture holds
+bool g_tbroken;
+int g_tid = -1, g_tH;                                  // the measured notification: id, screen height
+float g_tfullW;
+char g_tl2[96];
+
+float EaseOutBack(float t) { const float c1 = 1.70158f, c3 = c1 + 1; return 1 + c3 * powf(t - 1, 3) + c1 * powf(t - 1, 2); }
+float EaseInOut(float t) { return t < 0.5f ? 4 * t * t * t : 1 - powf(-2 * t + 2, 3) / 2; }
+
+float TextWidth(const char* s, float size, int weight) {
+    wchar_t ws[256];
+    int n = MultiByteToWideChar(CP_UTF8, 0, s, -1, ws, 256);
+    if (n <= 1) return 0;
+    HDC dc = CreateCompatibleDC(nullptr);
+    HFONT f = CreateFontW(-(int)(size + 0.5f), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, g_face);
+    auto of = SelectObject(dc, f);
+    SIZE sz = {};
+    GetTextExtentPoint32W(dc, ws, n - 1, &sz);
+    SelectObject(dc, of);
+    DeleteObject(f);
+    DeleteDC(dc);
+    return (float)sz.cx;
+}
+
+void RenderToast(Canvas& cv, float orb, float unfold, float s, float pad) {
+    cv.Fill(0);
+    const float h = 70 * s, r = h * 0.5f, x0 = pad, y0 = pad, w = h + (g_tfullW - h) * unfold;
+    if (unfold > 0) {
+        RectF b = { x0, y0, x0 + w, y0 + h };
+        cv.RoundRect({ b.x0 + 3 * s, b.y0 + 5 * s, b.x1 + 3 * s, b.y1 + 5 * s }, r, Canvas::Pm(0, 0, 0, 90 / 255.f));
+        cv.RoundRect(b, r, Canvas::Pm(30, 30, 34, 245 / 255.f));
+        cv.RoundRect({ b.x0 + 2 * s, b.y0 + 2 * s, b.x1 - 2 * s, b.y0 + h * 0.5f }, r - 2 * s, Canvas::Pm(255, 255, 255, 16 / 255.f));
+        RoundRing(cv, b, r, 1.2f * s, Canvas::Pm(255, 255, 255, 40 / 255.f));
+        float alpha = (unfold - 0.6f) / 0.4f;
+        if (alpha > 0) {
+            if (alpha > 1) alpha = 1;
+            // the text is cut at the bar's end while it unfolds: what lies past it is put back after
+            int clip = (int)(b.x1 - 14 * s);
+            if (clip < 0) clip = 0;
+            std::vector<uint32_t> keep;
+            if (clip < cv.w) {
+                keep.resize((size_t)(cv.w - clip) * cv.h);
+                for (int y = 0; y < cv.h; y++) memcpy(&keep[(size_t)y * (cv.w - clip)], cv.px + y * cv.w + clip, (cv.w - clip) * 4);
+            }
+            float tx = x0 + h + 18 * s;
+            Text(cv, "Achievement unlocked", tx, y0 + 20 * s, 16 * s, FW_NORMAL, Canvas::Pm(200, 205, 210, alpha), 0);
+            Text(cv, g_tl2, tx, y0 + 43 * s, 20 * s, FW_SEMIBOLD, Canvas::Pm(255, 255, 255, alpha), 0);
+            if (!keep.empty())
+                for (int y = 0; y < cv.h; y++) memcpy(cv.px + y * cv.w + clip, &keep[(size_t)y * (cv.w - clip)], (cv.w - clip) * 4);
+        }
+    }
+    if (orb > 0) Orb(cv, x0 + r, y0 + r, (r + 4 * s) * orb, s, true, g_tid);
+}
+
+void ToastDraw(IDirect3DDevice9* d) {
+    int id;
+    float t;
+    if (!AchievementsToast(&id, &t)) return;
+    const float kOrbIn = 0.30f, kUnfold = 0.40f, kFold = 0.35f, kOrbOut = 0.25f, kTotal = ACH_TOAST_SECONDS;
+    float orb = 1, unfold = 1;
+    if (t < kOrbIn) { orb = EaseOutBack(t / kOrbIn); unfold = 0; }
+    else if (t < kOrbIn + kUnfold) unfold = EaseInOut((t - kOrbIn) / kUnfold);
+    else if (t > kTotal - kOrbOut) { unfold = 0; orb = 1 - EaseInOut((t - (kTotal - kOrbOut)) / kOrbOut); }
+    else if (t > kTotal - kOrbOut - kFold) unfold = 1 - EaseInOut((t - (kTotal - kOrbOut - kFold)) / kFold);
+    if (orb < 0) orb = 0;
+    IDirect3DSurface9* bb = nullptr;
+    if (FAILED(d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb))) return;
+    D3DSURFACE_DESC desc;
+    bb->GetDesc(&desc);
+    const float W = (float)desc.Width, H = (float)desc.Height, s = H / 900 > 0.75f ? H / 900 : 0.75f;
+    const float h = 70 * s, r = h * 0.5f, pad = 14 * s;
+    if (id != g_tid || (int)desc.Height != g_tH) {       // measure it once
+        int n;
+        const AchInfo* a = AchievementsList(&n);
+        _snprintf(g_tl2, sizeof g_tl2 - 1, "%dG   %s", a[id].points, a[id].name);
+        g_tl2[sizeof g_tl2 - 1] = 0;
+        float tw = fmaxf(TextWidth("Achievement unlocked", 16 * s, FW_NORMAL), TextWidth(g_tl2, 20 * s, FW_SEMIBOLD));
+        g_tfullW = h + 22 * s + tw + 34 * s;
+        g_tid = id;
+        g_tH = (int)desc.Height;
+        g_tkey = -1;
+    }
+    int cw = (int)ceilf(g_tfullW + 2 * pad), ch = (int)ceilf(h + 2 * pad);
+    long long key = ((long long)AchievementsIconVersion() << 48) | ((long long)id << 40) | ((long long)desc.Height << 20) | ((long long)(orb * 400) << 10) |
+                    (long long)(unfold * 400);
+    if (key != g_tkey || !g_ttex || g_ttexDev != d) {
+        size_t need = (size_t)cw * ch;
+        if (need > g_tpxCap) {
+            free(g_tpx);
+            g_tpx = (uint32_t*)malloc(need * 4);
+            g_tpxCap = g_tpx ? need : 0;
+        }
+        if (!g_tpx) { bb->Release(); return; }
+        Canvas cv = { g_tpx, cw, ch };
+        RenderToast(cv, orb, unfold, s, pad);
+        if (!g_ttex || g_ttexDev != d || g_tcw != cw || g_tch != ch) {
+            if (g_ttex && g_ttexDev == d) g_ttex->Release();
+            g_ttex = nullptr;
+            g_ttexDev = d;
+            for (g_ttW = 64; g_ttW < cw;) g_ttW *= 2;
+            for (g_ttH = 64; g_ttH < ch;) g_ttH *= 2;
+            if (FAILED(d->CreateTexture(g_ttW, g_ttH, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &g_ttex, nullptr))) { g_ttex = nullptr; bb->Release(); g_tbroken = true; return; }
+            D3DLOCKED_RECT lr;
+            if (SUCCEEDED(g_ttex->LockRect(0, &lr, nullptr, 0))) {
+                for (int y = 0; y < g_ttH; y++) memset((uint8_t*)lr.pBits + (size_t)y * lr.Pitch, 0, (size_t)g_ttW * 4);
+                g_ttex->UnlockRect(0);
+            }
+            g_tcw = cw;
+            g_tch = ch;
+        }
+        D3DLOCKED_RECT lr;
+        if (FAILED(g_ttex->LockRect(0, &lr, nullptr, 0))) { bb->Release(); return; }
+        for (int y = 0; y < ch; y++) memcpy((uint8_t*)lr.pBits + (size_t)y * lr.Pitch, g_tpx + (size_t)y * cw, (size_t)cw * 4);
+        g_ttex->UnlockRect(0);
+        g_tkey = key;
+    }
+    IDirect3DSurface9 *rt = nullptr, *ds = nullptr;
+    IDirect3DStateBlock9* sb = nullptr;
+    if (SUCCEEDED(d->CreateStateBlock(D3DSBT_ALL, &sb))) {
+        d->GetRenderTarget(0, &rt);
+        d->GetDepthStencilSurface(&ds);
+        d->SetRenderTarget(0, bb);
+        d->SetDepthStencilSurface(nullptr);
+        bool began = SUCCEEDED(d->BeginScene());
+        for (int i = 1; i < 8; i++) d->SetTexture(i, nullptr);
+        d->SetVertexShader(nullptr);
+        d->SetPixelShader(nullptr);
+        d->SetFVF(D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1);
+        d->SetStreamSourceFreq(0, 1);
+        d->SetStreamSourceFreq(1, 1);
+        static const DWORD rs[][2] = {
+            { D3DRS_ZENABLE, 0 }, { D3DRS_ZWRITEENABLE, 0 }, { D3DRS_ALPHATESTENABLE, 0 }, { D3DRS_CULLMODE, D3DCULL_NONE },
+            { D3DRS_ALPHABLENDENABLE, 1 }, { D3DRS_SRCBLEND, D3DBLEND_ONE }, { D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA },
+            { D3DRS_BLENDOP, D3DBLENDOP_ADD }, { D3DRS_SEPARATEALPHABLENDENABLE, 0 }, { D3DRS_STENCILENABLE, 0 },
+            { D3DRS_SCISSORTESTENABLE, 0 }, { D3DRS_FOGENABLE, 0 }, { D3DRS_LIGHTING, 0 }, { D3DRS_SRGBWRITEENABLE, 0 },
+            { D3DRS_COLORWRITEENABLE, 0xF }, { D3DRS_MULTISAMPLEMASK, 0xFFFFFFFF }, { D3DRS_FILLMODE, D3DFILL_SOLID }, { D3DRS_CLIPPLANEENABLE, 0 } };
+        for (auto& q : rs) d->SetRenderState((D3DRENDERSTATETYPE)q[0], q[1]);
+        d->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+        d->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+        d->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+        d->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+        d->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, 0);
+        d->SetTextureStageState(0, D3DTSS_TEXTURETRANSFORMFLAGS, 0);
+        d->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+        d->SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
+        d->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+        d->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+        d->SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+        d->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+        d->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+        d->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, 0);
+        d->SetTexture(0, g_ttex);
+        float x = floorf(W * 0.5f - g_tfullW * 0.5f - pad), y = floorf(H * 0.86f - r - pad);
+        float u = (float)cw / g_ttW, v = (float)ch / g_ttH;
+        struct Vtx { float x, y, z, w; DWORD c; float u, v; } q[4] = {
+            { x - 0.5f, y - 0.5f, 0, 1, 0xFFFFFFFF, 0, 0 }, { x + cw - 0.5f, y - 0.5f, 0, 1, 0xFFFFFFFF, u, 0 },
+            { x - 0.5f, y + ch - 0.5f, 0, 1, 0xFFFFFFFF, 0, v }, { x + cw - 0.5f, y + ch - 0.5f, 0, 1, 0xFFFFFFFF, u, v } };
+        d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q, sizeof(Vtx));
+        if (began) d->EndScene();
+        if (rt) { d->SetRenderTarget(0, rt); rt->Release(); }
+        d->SetDepthStencilSurface(ds);
+        if (ds) ds->Release();
+        sb->Apply();
+        sb->Release();
+    }
+    bb->Release();
+}
+
 }  // namespace
 
 // ---- interface -------------------------------------------------------------------------------------
 void SettingsInit() {
     InitializeCriticalSection(&g_cs);
     g_kbOn = SettingsKeyboardOn();
-    g_enabled = IniInt("Interface", "SettingsMenu", 1) != 0 || IniInt("Interface", "MoreFromTrg", 1) != 0 || g_kbOn;
+    g_enabled = IniInt("Interface", "SettingsMenu", 1) != 0 || IniInt("Interface", "MoreFromTrg", 1) != 0 || g_kbOn || IniInt("General", "UpdateCheck", 1) != 0 ||
+                AchievementsMenuOn();
     if (!g_enabled) return;
     ChooseFont();
     HMODULE exe = GetModuleHandleA(nullptr);
@@ -1572,6 +2055,27 @@ static void OpenCommon() {
     g_open = true;
     g_release = false;
     Publish();
+}
+
+void AchievementsOpen() {
+    if (!g_enabled || g_open) return;
+    g_page = 5;
+    g_afocus = 0;
+    g_acol = 0;
+    OpenCommon();
+}
+
+// The achievement notification, over the game and the pages.
+void AchievementsPresent(IDirect3DDevice9* dev) {
+    if (g_tbroken || !AchievementsToastPending()) return;
+    auto cs = (CRITICAL_SECTION*)0x92b500;               // the engine's device lock
+    if (!TryEnterCriticalSection(cs)) return;
+    DWORD inner = Guard([&] { if (dev->TestCooperativeLevel() == D3D_OK) ToastDraw(dev); });
+    LeaveCriticalSection(cs);
+    if (inner) {
+        g_tbroken = true;
+        Log("[achievements] drawing the notification raised %08x, notifications off", inner);
+    }
 }
 
 void ProjectsOpen() {
@@ -1679,9 +2183,25 @@ static void KeyboardFrame() {
     g_hint = hint;
 }
 
+// The update page opens by itself, once, two seconds after the main menu is shown.
+static void UpdateFrame() {
+    if (g_uShown || g_open || g_release) return;
+    DWORD menu = UpdateMainMenuAt();
+    if (!menu || GetTickCount() - menu < 2000) return;
+    UpdateStatus u;
+    UpdateStatusGet(&u);
+    if (u.state != UPD_AVAILABLE) return;
+    g_uShown = true;
+    g_page = 4;
+    g_ufocus = 0;
+    OpenCommon();
+    Log("[update] page shown");
+}
+
 void SettingsFrame() {
     if (!g_enabled) return;
     if (g_kbOn) KeyboardFrame();
+    UpdateFrame();
     if (!g_open) {
         if (g_release && (!AnythingHeld() || GetTickCount() - g_closedAt > 1500)) {
             g_release = false;

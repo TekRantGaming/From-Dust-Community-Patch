@@ -2,6 +2,7 @@
 #include "common.h"
 #include "version.h"
 #include "steamrecord.h"
+#include "update.h"
 #include <ctype.h>
 #include <stdarg.h>
 
@@ -222,6 +223,7 @@ static VOID CALLBACK OnDll(ULONG reason, const LdrData* d, PVOID) {
         FreeplayDustLoaded();
         MenuDustLoaded();
         PromptsDustLoaded();
+        AchievementsDustLoaded();
     } else if (g_dust) {
         g_dust = 0;
         Log("[dust] gameplay DLL unloaded");
@@ -236,6 +238,7 @@ static BOOL WINAPI hPeek(LPMSG m, HWND w, UINT a, UINT b, UINT r) {
     if (got && (r & PM_REMOVE) && m && SettingsMessage(m)) m->message = WM_NULL;   // the settings page has the keyboard
     if (!got) {
         SettingsFrame();
+        AchievementsFrame();
         bool fg = Foreground();
         CutscenesFrame(fg);
         MouseFrame();
@@ -347,6 +350,7 @@ extern "C" HRESULT WINAPI P_DllGetClassObject(REFCLSID a, REFIID b, LPVOID* c) {
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID) {
     if (reason != DLL_PROCESS_ATTACH) return TRUE;
     DisableThreadLibraryCalls(h);
+    UpdateWaitForOld();                                   // after an update: the old game closes first
     GetModuleFileNameA(h, g_dir, MAX_PATH);
     if (char* s = strrchr(g_dir, '\\')) s[1] = 0;
     _snprintf(g_ini, MAX_PATH - 1, "%sFromDust.CommunityPatch.ini", g_dir);
@@ -373,6 +377,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID) {
     UiScaleInit();
     PromptsInit();
     MenuInit();
+    AchievementsInit();
     SettingsInit();
     CutscenesInit();
     MouseInit();
@@ -390,6 +395,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID) {
     QualityInit();
     WaterInit();
     HangInit();
+    UpdateInit();
     oPeek = (decltype(oPeek))HookIAT(exe, "USER32.dll", "PeekMessageA", (void*)hPeek);
     TestInit();
     auto reg = (LONG(NTAPI*)(ULONG, PVOID, PVOID, PVOID*))GetProcAddress(GetModuleHandleA("ntdll.dll"), "LdrRegisterDllNotification");

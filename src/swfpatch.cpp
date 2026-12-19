@@ -1,6 +1,6 @@
 // Adds "Community Patch Settings" to the Help & Options box of the main menu movie
-// (map_launcher_16_by_9/16_by_10/4_by_3), "Sandbox" to its Play box, and "More from TRG Studios" to the
-// top-level list (between Memory of the Tribe and Exit game), as the movie is loaded.
+// (map_launcher_16_by_9/16_by_10/4_by_3), "Sandbox" to its Play box, and "Achievements" and "More from
+// TRG Studios" to the top-level list (between Memory of the Tribe and Exit game), as the movie is loaded.
 // Pure byte work: no game state, so tools/menu/swfpatch_test.cpp can run it on the extracted movies.
 //
 // The Play box (New story, Challenge mode, Resume the story, Back) gets m_sandbox, a copy of
@@ -29,6 +29,8 @@ extern const char* const kChallengeButton;
 const char* const kChallengeButton = "m_challenge_mode";
 extern const char* const kMoreButton;
 const char* const kMoreButton = "m_more_trg";
+extern const char* const kAchButton;
+const char* const kAchButton = "m_achievements";
 
 namespace {
 
@@ -297,6 +299,7 @@ struct Spec;
 static void OptionsScript(const Spec&, Buf& out);
 static void PlayScript(const Spec&, Buf& out);
 static void MoreScript(const Spec&, Buf& out);
+static void AchScript(const Spec&, Buf& out);
 
 // One box and the row added to it.
 struct Spec {
@@ -318,6 +321,12 @@ static const Spec kPlay = { "m_new_story", "m_challenge", "m_sandbox", "Sandbox"
                             { "m_new_story" }, { "m_challenge" }, 1, PlayScript };
 static const Spec kMore = { "m_settings", "m_dustpedia", "m_more_trg", "More from TRG Studios", "onDustpediaButtonClick",
                             { "m_settings", "Dustpedia" }, { "m_dustpedia", "More from TRG Studios" }, 2, MoreScript, true };
+static const Spec kAchRow = { "m_settings", "m_dustpedia", "m_achievements", "Achievements", "onDustpediaButtonClick",
+                              { "m_settings", "Dustpedia" }, { "m_dustpedia", "Achievements" }, 2, AchScript, true };
+// The list's rows added (4 more, 8 achievements), and whether the script being made is the last one
+// added to the list: that one wraps the list's functions, once for all of them.
+static int s_listRows;
+static bool s_listLast;
 
 static void OptionsScript(const Spec& sp, Buf& out) {
     Asm body;
@@ -347,17 +356,24 @@ static void PlayScript(const Spec& sp, Buf& out) {
 }
 
 // The list turns its other rows off while a box is open (disableMainMenuButtonsForPlay and
-// ...ForOptions, and the enable ones): each is wrapped so that the new row follows m_exit.
+// ...ForOptions, and the enable ones): each is wrapped so that the new rows follow m_exit.
 //   if (this.<f> != this.__trg_w<i>) { this.__trg_o<i> = this.<f>;
-//       this.__trg_w<i> = function () { this.__trg_o<i>(); this.m_more_trg.enable = this.m_exit.enable; };
+//       this.__trg_w<i> = function () { this.__trg_o<i>(); this.m_more_trg.enable = this.m_exit.enable; ... };
 //       this.<f> = this.__trg_w<i>; }
-static void MoreScript(const Spec& sp, Buf& out) {
+static void ListWrappers(Asm& s);
+static void ListRow(const Spec& sp, Buf& out, const char* handler) {
     Asm body;
     SendItem(body, sp.button);
     Asm s;
-    DefFunction(s, "onMoreFromTrgClick", body);
-    Listen(s, sp.button, "onMoreFromTrgClick");
+    DefFunction(s, handler, body);
+    Listen(s, sp.button, handler);
     Dress(s, sp.button, nullptr, sp.label);
+    if (s_listLast) ListWrappers(s);
+    out.buf(s.b);
+}
+static void MoreScript(const Spec& sp, Buf& out) { ListRow(sp, out, "onMoreFromTrgClick"); }
+static void AchScript(const Spec& sp, Buf& out) { ListRow(sp, out, "onAchievementsClick"); }
+static void ListWrappers(Asm& s) {
     static const char* const fns[] = { "enableMainMenuButtonsForPlay", "disableMainMenuButtonsForPlay",
                                        "enableMainMenuButtonsForOptions", "disableMainMenuButtonsForOptions" };
     for (int i = 0; i < 4; i++) {
@@ -370,13 +386,16 @@ static void MoreScript(const Spec& sp, Buf& out) {
         wrap.push(o);
         wrap.op(0x52);                                // CallMethod
         wrap.op(0x17);
-        wrap.getVar("this");
-        wrap.member(sp.button);
-        wrap.push("enable");
-        wrap.getVar("this");
-        wrap.member("m_exit");
-        wrap.member("enable");
-        wrap.op(0x4f);                                // SetMember
+        for (int r = 0; r < 2; r++) {
+            if (!(s_listRows & (r ? 8 : 4))) continue;
+            wrap.getVar("this");
+            wrap.member(r ? kAchButton : kMoreButton);
+            wrap.push("enable");
+            wrap.getVar("this");
+            wrap.member("m_exit");
+            wrap.member("enable");
+            wrap.op(0x4f);                            // SetMember
+        }
         Asm blk;
         blk.getVar("this");                           // this.o = this.f
         blk.push(o);
@@ -402,7 +421,6 @@ static void MoreScript(const Spec& sp, Buf& out) {
         s.b.u16((int)blk.b.n);
         s.b.buf(blk.b);
     }
-    out.buf(s.b);
 }
 
 struct TagRef { int code; const uint8_t* body; size_t len; const uint8_t* raw; size_t rawLen; };
@@ -542,8 +560,8 @@ static bool PatchSprite(const Spec& sp, const uint8_t* b, size_t len, Buf& out) 
 }  // namespace
 
 // in: a whole uncompressed movie ("UEF" or "FWS"). which: 1 the settings row, 2 the sandbox row, 4 the
-// More from TRG Studios row. On success *out (malloc) and *outLen hold the patched movie and the result
-// is the rows added (1 | 2 | 4).
+// More from TRG Studios row, 8 the Achievements row. On success *out (malloc) and *outLen hold the
+// patched movie and the result is the rows added (1 | 2 | 4 | 8).
 int PatchMenuMovie(const uint8_t* in, size_t n, uint8_t** out, size_t* outLen, int which) {
     *out = nullptr;
     *outLen = 0;
@@ -561,7 +579,7 @@ int PatchMenuMovie(const uint8_t* in, size_t n, uint8_t** out, size_t* outLen, i
     int patched = 0;
     TagRef t;
     while (NextTag(in, n, at, t)) {
-        Buf sprite, play, more;
+        Buf sprite, play, more, ach;
         if (t.code == 39 && (which & 1) && !(patched & 1) && Contains(t.body, t.len, "m_credits") && Contains(t.body, t.len, "m_back") &&
             PatchSprite(kOptions, t.body, t.len, sprite)) {
             Tag(o, 39, sprite);
@@ -570,10 +588,25 @@ int PatchMenuMovie(const uint8_t* in, size_t n, uint8_t** out, size_t* outLen, i
                    Contains(t.body, t.len, "m_continue") && PatchSprite(kPlay, t.body, t.len, play)) {
             Tag(o, 39, play);
             patched |= 2;
-        } else if (t.code == 39 && (which & 4) && !(patched & 4) && Contains(t.body, t.len, "m_dustpedia") && Contains(t.body, t.len, "m_profiles") &&
-                   Contains(t.body, t.len, "onDustpediaButtonClick") && PatchSprite(kMore, t.body, t.len, more)) {
-            Tag(o, 39, more);
-            patched |= 4;
+        } else if (t.code == 39 && (which & 12) && !(patched & 12) && Contains(t.body, t.len, "m_dustpedia") && Contains(t.body, t.len, "m_profiles") &&
+                   Contains(t.body, t.len, "onDustpediaButtonClick")) {
+            // More from TRG Studios first, then Achievements between it and Memory of the Tribe.
+            int want = which & 12;
+            s_listRows = want;
+            s_listLast = !(want & 8);
+            bool m = (want & 4) && PatchSprite(kMore, t.body, t.len, more);
+            if (!m) s_listRows &= ~4;
+            s_listLast = true;
+            bool a = (want & 8) && (m ? PatchSprite(kAchRow, more.p, more.n, ach) : PatchSprite(kAchRow, t.body, t.len, ach));
+            if (!a && m && (want & 8)) {                // the wrappers are still to come: make the first again
+                s_listRows = 4;
+                more.n = 0;
+                m = PatchSprite(kMore, t.body, t.len, more);
+            }
+            if (a) Tag(o, 39, ach);
+            else if (m) Tag(o, 39, more);
+            else o.put(t.raw, t.rawLen);
+            patched |= (m ? 4 : 0) | (a ? 8 : 0);
         } else o.put(t.raw, t.rawLen);
         if (t.code == 0) break;
     }

@@ -132,6 +132,7 @@ static void __fastcall hPre(uintptr_t gfx, void* edx) {
     bool panel = PanelVisible();
     if (dev) if (DWORD c = Guard([&] { PromptsPresent(dev); })) Log("[prompts] present raised %08x", c);
     if (dev && SettingsDrawn()) if (DWORD c = Guard([&] { SettingsPresent(dev); })) Log("[settings] drawing raised %08x", c);
+    if (dev && AchievementsToastPending()) if (DWORD c = Guard([&] { AchievementsPresent(dev); })) Log("[achievements] drawing raised %08x", c);
     if (!g_broken && dev && (pointer || panel)) DrawOverlay(dev, pointer, panel);
     if (dev && TestShotPending()) {                  // the harness's screenshot, with all of it
         auto cs = (CRITICAL_SECTION*)0x92b500;
