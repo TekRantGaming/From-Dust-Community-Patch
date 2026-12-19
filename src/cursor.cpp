@@ -248,7 +248,7 @@ static void ShowPointer() {
     if (!ctl || !cur) return;
     bool show = At<uint8_t>(ctl + 0x10) && !At<int>(im + 0x34) && (At<uint8_t>(cur + Off(0x7dc, 0x7d4)) & 1);
     HideWorm(cur, show && PointerReady());
-    if (!show) return;
+    if (!show || SettingsActive()) return;          // the settings page shows the real mouse position
     if (Virtual() && Alive()) {
         PointerShow(g_vx, g_vsign > 0 ? 1 - g_vy : g_vy);
         return;

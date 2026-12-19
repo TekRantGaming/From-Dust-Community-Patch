@@ -4,7 +4,7 @@
 
 ### From Dust on PC, fixed for today: controllers, 4K, higher frame rates, upscaling, a sandbox and more.
 
-**Version 1.0.0.** A free, open-source patch for the Steam and Ubisoft Connect versions of From Dust, for Windows, Linux and Steam Deck. Every setting is in the game, under **Help & Options → Community Patch Settings**.
+**Version 1.0.1.** A free, open-source patch for the Steam and Ubisoft Connect versions of From Dust, for Windows, Linux and Steam Deck. Every setting is in the game, under **Help & Options → Community Patch Settings**.
 
 [<img src="https://img.shields.io/badge/Automatic%20setup-Windows-e2b05c?style=for-the-badge&logo=windows&logoColor=white&labelColor=0d0b09" alt="Automatic setup for Windows" height="44">](https://github.com/TekRantGaming/From-Dust-Community-Patch/releases/latest)
 &nbsp;
@@ -52,7 +52,7 @@
 
 <img src="docs/images/help-options.jpg" alt="Help & Options with the Community Patch Settings entry" width="49%">
 <img src="docs/images/settings-graphics.jpg" alt="The Graphics tab" width="49%">
-<sub><b>Help & Options → Community Patch Settings</b>, in the main menu and the pause menu &nbsp;·&nbsp; <b>Graphics</b>: borderless full screen, model detail, shadows, water, full-size menus at 4K</sub>
+<sub><b>Help & Options → Community Patch Settings</b>, in the main menu and the pause menu &nbsp;·&nbsp; <b>Graphics</b>: borderless full screen, model detail, shadows, water, glow and blur, full-size menus at 4K</sub>
 
 <br><br>
 
@@ -92,9 +92,9 @@ Download from the [**latest release**](https://github.com/TekRantGaming/From-Dus
 
 | File | For |
 | --- | --- |
-| `FromDust.CommunityPatch-1.0.0-Automatic-Setup-Windows.exe` | Windows: finds the game and installs the patch |
-| `FromDust.CommunityPatch-1.0.0-Automatic-Setup-Linux.AppImage` | Linux and Steam Deck: the same, for Steam under Proton |
-| `FromDust.CommunityPatch-1.0.0-Manual-Installation-Windows-Linux.zip` | Everyone: copy the files into the game folder yourself |
+| `FromDust.CommunityPatch-1.0.1-Automatic-Setup-Windows.exe` | Windows: finds the game and installs the patch |
+| `FromDust.CommunityPatch-1.0.1-Automatic-Setup-Linux.AppImage` | Linux and Steam Deck: the same, for Steam under Proton |
+| `FromDust.CommunityPatch-1.0.1-Manual-Installation-Windows-Linux.zip` | Everyone: copy the files into the game folder yourself |
 
 ### Windows
 
@@ -230,6 +230,7 @@ The game is a 32-bit program. The larger textures need the 4 GB of address space
 - Maximum model detail at all distances (terrain, vegetation, objects, villagers).
 - Longer sun shadow distance, sharper shadows (2x, 4x), shadows for small and distant objects.
 - Improved water: screen-space reflections, sun highlights, detail ripples, smooth normals, full resolution refraction, and an adjustable shimmer speed.
+- The game's soft glow (bloom) at half strength or off, and its depth of field blur off, for a crisper picture.
 - Menus and HUD at the right size at 4K and above (the game's Flash player fell back to the movies' authored size above 2880 pixels).
 - Borderless full screen with instant Alt+Tab, and high DPI support.
 
@@ -258,6 +259,7 @@ The pictures are fetched the first time the page opens and kept in `FromDust.Com
 | Textures | original | optional, twice the resolution |
 | Shadows and models | shorter distance, lower detail far away | longer, sharper, best models at any distance |
 | Water | original | reflections, highlights, ripples, full resolution refraction |
+| Glow and blur | always on | glow at half or off, depth of field blur off |
 | Field of view | 69° | up to 100° (50° to 110° in the ini) |
 | Zoom out | original | up to three times further |
 | Controller camera | doesn't follow the stick | works |
@@ -288,6 +290,7 @@ The pictures are fetched the first time the page opens and kept in `FromDust.Com
 
 - The patch is a `dinput8.dll` next to the game. It changes nothing in the game's own files except, if you allow it, the 4 GB memory flag of `From_Dust.exe` (a backup is kept).
 - **Start without Ubisoft Connect** (`[General] Offline=2`) works also on a new install or a new Proton prefix. To bring saved games over from Ubisoft's cloud, set it to sign in once (`Offline=1`).
+- On Steam, the Ubisoft Connect installer no longer pops up before every start. Steam runs it until it is recorded as done; with `Offline=2` the patch and the Windows setup record it, and take that record back if you set `Offline` lower or uninstall the patch.
 - A Steam file check puts back the original `From_Dust.exe`, without the 4 GB flag. Run the setup again to set it.
 - The upscaled textures are built on your PC from your own game files: nothing is downloaded.
 

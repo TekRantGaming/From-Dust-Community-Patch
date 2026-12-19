@@ -12,5 +12,5 @@ mkdir -p build
     -Wno-ignored-attributes -Wno-unknown-pragmas -Wno-missing-braces \
     -shared -static -static-libgcc -static-libstdc++ \
     src/*.cpp build/version.o src/dinput8.def -o build/dinput8.dll \
-    -Wl,--enable-stdcall-fixup -luser32 -lgdi32 -lhid -lsetupapi -lwinhttp -lole32 -lshell32
+    -Wl,--enable-stdcall-fixup -luser32 -lgdi32 -lhid -lsetupapi -lwinhttp -lole32 -lshell32 -ladvapi32
 echo "built build/dinput8.dll"

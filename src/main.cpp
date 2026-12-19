@@ -1,6 +1,7 @@
 // Start-up, configuration, hooking and dinput8 forwarding.
 #include "common.h"
 #include "version.h"
+#include "steamrecord.h"
 #include <ctype.h>
 #include <stdarg.h>
 
@@ -154,7 +155,21 @@ static __declspec(naked) void OfflineStub() {
         ret
     }
 }
+// Steam's Ubisoft Connect installer, run before every start until recorded as done (steamrecord.h):
+// recorded when the game never needs Ubisoft Connect, taken back otherwise. Off the loader lock.
+static DWORD WINAPI SteamRecordThread(void*) {
+    wchar_t dir[MAX_PATH];
+    MultiByteToWideChar(CP_ACP, 0, g_dir, -1, dir, MAX_PATH);
+    int r = cfg.offline == 2 ? steamrecord::Record(dir) : -steamrecord::Unrecord() * 10;
+    if (r == 1) Log("[offline] Steam's Ubisoft Connect install step recorded as done: its installer no longer runs before the game");
+    else if (r == -1) Log("[offline] could not record Steam's Ubisoft Connect install step as done");
+    else if (r == -10) Log("[offline] Steam's Ubisoft Connect install step: the patch's record taken back");
+    else if (r == 10) Log("[offline] could not take back the patch's record of Steam's Ubisoft Connect install step");
+    return 0;
+}
+
 static void ApplyOffline() {
+    if (HANDLE t = CreateThread(nullptr, 0, SteamRecordThread, nullptr, 0, nullptr)) CloseHandle(t);
     if (!cfg.offline) return;
     g_always = cfg.offline == 2;
     if (!BytesMatch(0x413473, "80 3d 10 15 92 00 01 75 68 80 3d 11 15 92 00 00")) { Log("[offline] code differs, skipped"); return; }

@@ -1,7 +1,13 @@
 // Improved water: replaces the game's water shaders (see shaders/water.hlsl) and draws the scene
 // behind the water at full resolution.
+// Glow and depth of field: the game's last post-processing pass is replaced by one with less or no
+// glow (bloom), with or without the depth of field blur (see shaders/post.hlsl).
 #include "common.h"
 #include "water_shaders.h"
+#include "post_shaders.h"
+
+static bool g_water;
+static const BYTE* g_postTo;         // the last pass to use instead of the game's, or nullptr
 
 static DWORD Crc(const void* data, size_t n) {
     auto p = static_cast<const uint8_t*>(data);
@@ -29,6 +35,11 @@ static const DWORD* Swap(const DWORD* code) {
     };
     if (!code) return code;
     size_t n = Length(code);
+    if (n == 824 && g_postTo && Crc(code, n) == 0xc59dccea) {
+        Log("[post] last pass replaced");
+        return reinterpret_cast<const DWORD*>(g_postTo);
+    }
+    if (!g_water) return code;
     for (auto& s : list) {
         if (n != s.size || Crc(code, n) != s.crc) continue;
         Log("[water] %s shader replaced", s.name);
@@ -65,12 +76,20 @@ static void Call(uintptr_t va, void* to) {
 }
 
 void WaterInit() {
-    if (!IniInt("Graphics", "ImprovedWater", 1)) return;
+    g_water = IniInt("Graphics", "ImprovedWater", 1) != 0;
+    float bloom = IniFloat("Graphics", "Bloom", 1.0f);
+    int glow = bloom >= 0.75f ? 0 : bloom >= 0.25f ? 1 : 2;        // 100%, 50%, off
+    int dof = IniInt("Graphics", "DepthOfField", 1) ? 0 : 1;
+    g_postTo = g_post[glow][dof];
+    if (g_postTo) Log("[post] glow %s, depth of field %s", glow == 0 ? "original" : glow == 1 ? "half" : "off", dof ? "off" : "on");
+    if (!g_water && !g_postTo) return;
     const char* entry = "51 8b 81 10 27 00 00 8d 14 24 52 8b 54 24 10";
     if (!BytesMatch(0x53faf0, entry) || !BytesMatch(0x53fa90, entry)) { Log("[water] shader code differs, skipped"); return; }
-    oVertex = (CreateT)Hook("vertex shaders", 0x53fa90, entry, 7, (void*)hVertex);
-    if (!oVertex) return;
     oPixel = (CreateT)Hook("pixel shaders", 0x53faf0, entry, 7, (void*)hPixel);
+    if (!oPixel) return;
+    if (!g_water) return;
+    oVertex = (CreateT)Hook("vertex shaders", 0x53fa90, entry, 7, (void*)hVertex);
+    if (!oVertex) { g_water = false; return; }      // the forward pixel and vertex shader go together
     // reducedColorBuffer is half the screen size. The water blob's buffers share the values and
     // keep theirs.
     const char *plain = "d1 e9 6a 01 d1 e8 89 4c 24 40 6a 00 0f b7 c9 89 44 24 3c 51 8b 4e 0c 0f b7 c0 50";

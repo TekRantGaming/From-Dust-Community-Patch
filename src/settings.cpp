@@ -99,6 +99,7 @@ static const Opt kFov[] = { { "0", "Original (69 degrees)" }, { "75", "75 degree
 static const Opt kUpscaler[] = { { "0", "Off" }, { "1", "AMD FSR 1" }, { "2", "NVIDIA NIS" } };
 static const Opt kUpscaleMode[] = { { "0", "Native (100%, sharpening only)" }, { "1", "Quality (67%)" }, { "2", "Balanced (59%)" },
                                     { "3", "Performance (50%)" }, { "4", "Ultra performance (33%)" } };
+static const Opt kBloom[] = { { "1", "Original" }, { "0.5", "Half" }, { "0", "Off" } };
 static const Opt kOffline[] = { { "2", "Always" }, { "1", "When saved games work offline" }, { "0", "Never" } };
 #define LIST(o) o, (int)(sizeof o / sizeof *o), 0, 0, 0, nullptr, nullptr
 #define NUM(lo, hi, step, show, store) nullptr, 0, lo, hi, step, show, store
@@ -115,6 +116,8 @@ static const Item kItems[] = {
     { 0, K_BOOL, "Graphics", "ShadowAllCasters", "Shadows from small objects", "Small and distant things cast shadows too.", "1", BOOL_ },
     { 0, K_BOOL, "Graphics", "ImprovedWater", "Improved water", "Smoother waves, finer ripples, reflections, sun glitter and crisper foam.", "1", BOOL_ },
     { 0, K_NUM, "Graphics", "WaterShimmerSpeed", "Calm water shimmer speed", "Speed of the shimmer on calm water: 1.00 is the original speed, 0.50 half.", "0.5", NUM(0.25f, 1.0f, 0.05f, "%.2f", "%.2f") },
+    { 0, K_LIST, "Graphics", "Bloom", "Glow (bloom)", "The soft glow around bright parts of the picture. Half or Off gives a crisper picture.", "1", LIST(kBloom) },
+    { 0, K_BOOL, "Graphics", "DepthOfField", "Depth of field blur", "The blur the game adds by distance. Off keeps the whole picture sharp.", "1", BOOL_ },
     { 0, K_BOOL, "Interface", "UnclampStage", "Full-size menus at 4K", "Menus and HUD at the right size above 2880 pixels wide or high. Without it they look tiny.", "1", BOOL_ },
 
     { 1, K_LIST, "Upscale", "Upscaler", "Upscaler", "Draws the 3D scene at a lower resolution and enlarges it before the menus and HUD, which stay sharp. FSR 1 and NIS have no anti-aliasing of their own, and the game has none to turn off.", "0", LIST(kUpscaler), ApplyUpscale },
@@ -828,6 +831,9 @@ void HandleMouse() {
     int bw = g_bbW, bh = g_bbH;
     if (!w || !bw || !GetClientRect(w, &rc) || rc.right <= 0 || rc.bottom <= 0) return;
     float x = p.x * (float)bw / rc.right, y = p.y * (float)bh / rc.bottom;
+    // The page covers the game's own pointer (and the game sees a held one): draw ours on top,
+    // unless a controller is what is in use.
+    if (PadLastUsed() != 1) PointerShow(p.x / (float)rc.right, p.y / (float)rc.bottom);
     Layout l;
     l.init(bw, bh);
     if (g_page == 2) l = KbLayout(bw, bh);

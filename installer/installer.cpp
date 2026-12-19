@@ -26,6 +26,7 @@
 #include <vector>
 #include <algorithm>
 #include "../src/version.h"
+#include "../src/steamrecord.h"
 #include "resource.h"
 #define WIDEN2(x) L##x
 #define WIDEN(x) WIDEN2(x)
@@ -379,6 +380,12 @@ Result DoInstall(const std::wstring& dir, bool laa, Progress progress) {
             if (changed) { WriteAll(marker, ours ? "2" : "1", 1); Say(L"From_Dust.exe set to use 4 GB (backup: From_Dust.exe.backup)"); }
         } else Say(L"From_Dust.exe already uses 4 GB");
     }
+    // Steam's Ubisoft Connect installer no longer runs before every start (src/steamrecord.h).
+    if (GetPrivateProfileIntW(L"General", L"Offline", 2, Join(dir, L"FromDust.CommunityPatch.ini").c_str()) == 2) {
+        int r = steamrecord::Record(dir.c_str());
+        if (r == 1) Say(L"Steam's Ubisoft Connect install step recorded as done");
+        else if (r < 0) Say(L"could not record Steam's Ubisoft Connect install step (the patch tries again when the game starts)");
+    }
     if (progress) progress(1, L"");
     return { true, false, L"" };
 }
@@ -417,6 +424,8 @@ Result DoUninstall(const std::wstring& dir, Progress progress) {
         if (ReadText(marker) == "2") DeleteFileW((exe + L".backup").c_str());
         Say(L"From_Dust.exe back to 2 GB");
     }
+    int r = steamrecord::Unrecord();
+    if (r) Say(r > 0 ? L"Steam's Ubisoft Connect install step: the patch's record taken back" : L"could not take back the patch's record of Steam's Ubisoft Connect install step");
     if (progress) progress(0.5f, L"FromDust.CommunityPatch files");
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW(Join(dir, L"FromDust.CommunityPatch.*").c_str(), &fd);
