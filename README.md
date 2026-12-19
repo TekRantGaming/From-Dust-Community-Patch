@@ -40,11 +40,24 @@
 | :--- | :--- | :--- |
 | 🎮 **Controllers that work**: the camera follows the stick, any XInput slot, switches by itself | 🟦 **PlayStation controllers** without Steam Input, with vibration | 🔤 **Xbox Series and PlayStation 5 buttons** everywhere, chosen by the controller you use |
 | ⌨️ **On-screen keyboard** for the profile name, so a controller never gets stuck | 🖥️ **4K and above** with menus and HUD at the right size | ⚡ **30 to 120 fps**, with water and terrain at their original speed |
-| ✨ **AMD FSR 1 and NVIDIA NIS** upscaling, with sharp menus | 🖼️ **Upscaled textures**: every texture at twice its resolution, built on your PC | 🌊 **Better water**, longer and sharper shadows, the best models at any distance |
+| ✨ **AMD FSR 1 and NVIDIA NIS** upscaling, with sharp menus | 🖼️ **Upscaled textures**: every texture at twice its resolution, built on your PC | 🌊 **Better water**, sharper shadows, the best models at any distance, and **glow and blur** at half or off |
 | 🔭 **Field of view** up to 100°, the same view height on wide screens | 🔍 **Zoom out** up to three times further | 🖱️ **Raw mouse input**, a normal pointer, edge panning, a fast camera key |
 | 🏝️ **Sandbox mode**: every map with all powers and natural events | 🛠️ **The developers' world editor** (F2) and unlockable maps | ⏭️ **Skip** the logos, videos and cutscenes, also with controller buttons |
-| 🔌 **No Ubisoft Connect sign-in**, ever | 🐧 **Linux and Steam Deck** with an AppImage setup | ⚙️ **Community Patch Settings** in the game, with a line explaining every setting |
+| 🔌 **No Ubisoft Connect**: no sign-in, and no installer popup on Steam | 🐧 **Linux and Steam Deck** with an AppImage setup | ⚙️ **Community Patch Settings** in the game, with a line explaining every setting |
 | 🪟 **Borderless full screen** with instant Alt+Tab | 📦 **Automatic setup** that finds the game, keeps your settings and uninstalls cleanly | 🧡 **More from TRG Studios**: our other open-source game projects |
+
+## What's new in 1.0.1
+
+<div align="center">
+
+<img src="docs/images/glow-compare.jpg" alt="The same view with the original glow and blur on the left, and both turned off on the right" width="98%">
+<sub>The same view with the game's glow and depth of field blur (left), and with both turned off (right)</sub>
+
+</div>
+
+- **Glow (bloom)** at original, half or off, and **Depth of field blur** on or off, on the Graphics tab. Turn them down if the picture looks soft or hazy.
+- **No more Ubisoft Connect installer** popping up before every start on Steam.
+- **The mouse pointer** now shows on the Community Patch Settings page.
 
 <div align="center">
 
