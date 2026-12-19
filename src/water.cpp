@@ -7,7 +7,8 @@
 #include "post_shaders.h"
 
 static bool g_water;
-static const BYTE* g_postTo;         // the last pass to use instead of the game's, or nullptr
+static int g_glow, g_dof;            // the column of g_post to use: glow original/half/off, depth of field on/off
+static bool g_postOn;                // either is not the game's
 
 static DWORD Crc(const void* data, size_t n) {
     auto p = static_cast<const uint8_t*>(data);
@@ -35,9 +36,14 @@ static const DWORD* Swap(const DWORD* code) {
     };
     if (!code) return code;
     size_t n = Length(code);
-    if (n == 824 && g_postTo && Crc(code, n) == 0xc59dccea) {
-        Log("[post] last pass replaced");
-        return reinterpret_cast<const DWORD*>(g_postTo);
+    if (g_postOn) {
+        for (auto& v : g_post) {
+            if (n != v.size || Crc(code, n) != v.crc) continue;
+            const BYTE* to = v.to[g_glow][g_dof];
+            if (!to) break;
+            Log("[post] last pass %08x replaced", v.crc);
+            return reinterpret_cast<const DWORD*>(to);
+        }
     }
     if (!g_water) return code;
     for (auto& s : list) {
@@ -78,11 +84,11 @@ static void Call(uintptr_t va, void* to) {
 void WaterInit() {
     g_water = IniInt("Graphics", "ImprovedWater", 1) != 0;
     float bloom = IniFloat("Graphics", "Bloom", 1.0f);
-    int glow = bloom >= 0.75f ? 0 : bloom >= 0.25f ? 1 : 2;        // 100%, 50%, off
-    int dof = IniInt("Graphics", "DepthOfField", 1) ? 0 : 1;
-    g_postTo = g_post[glow][dof];
-    if (g_postTo) Log("[post] glow %s, depth of field %s", glow == 0 ? "original" : glow == 1 ? "half" : "off", dof ? "off" : "on");
-    if (!g_water && !g_postTo) return;
+    g_glow = bloom >= 0.75f ? 0 : bloom >= 0.25f ? 1 : 2;          // 100%, 50%, off
+    g_dof = IniInt("Graphics", "DepthOfField", 1) ? 0 : 1;
+    g_postOn = g_glow || g_dof;
+    if (g_postOn) Log("[post] glow %s, depth of field %s", g_glow == 0 ? "original" : g_glow == 1 ? "half" : "off", g_dof ? "off" : "on");
+    if (!g_water && !g_postOn) return;
     const char* entry = "51 8b 81 10 27 00 00 8d 14 24 52 8b 54 24 10";
     if (!BytesMatch(0x53faf0, entry) || !BytesMatch(0x53fa90, entry)) { Log("[water] shader code differs, skipped"); return; }
     oPixel = (CreateT)Hook("pixel shaders", 0x53faf0, entry, 7, (void*)hPixel);
