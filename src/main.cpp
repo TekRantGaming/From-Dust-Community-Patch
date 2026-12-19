@@ -156,11 +156,12 @@ static __declspec(naked) void OfflineStub() {
     }
 }
 // Steam's Ubisoft Connect installer, run before every start until recorded as done (steamrecord.h):
-// recorded when the game never needs Ubisoft Connect, taken back otherwise. Off the loader lock.
+// recorded when it is not needed (Offline=2, or Ubisoft Connect installed), taken back otherwise.
+// Off the loader lock.
 static DWORD WINAPI SteamRecordThread(void*) {
     wchar_t dir[MAX_PATH];
     MultiByteToWideChar(CP_ACP, 0, g_dir, -1, dir, MAX_PATH);
-    int r = cfg.offline == 2 ? steamrecord::Record(dir) : -steamrecord::Unrecord() * 10;
+    int r = steamrecord::NotNeeded(cfg.offline) ? steamrecord::Record(dir) : -steamrecord::Unrecord() * 10;
     if (r == 1) Log("[offline] Steam's Ubisoft Connect install step recorded as done: its installer no longer runs before the game");
     else if (r == -1) Log("[offline] could not record Steam's Ubisoft Connect install step as done");
     else if (r == -10) Log("[offline] Steam's Ubisoft Connect install step: the patch's record taken back");

@@ -381,7 +381,7 @@ Result DoInstall(const std::wstring& dir, bool laa, Progress progress) {
         } else Say(L"From_Dust.exe already uses 4 GB");
     }
     // Steam's Ubisoft Connect installer no longer runs before every start (src/steamrecord.h).
-    if (GetPrivateProfileIntW(L"General", L"Offline", 2, Join(dir, L"FromDust.CommunityPatch.ini").c_str()) == 2) {
+    if (steamrecord::NotNeeded(GetPrivateProfileIntW(L"General", L"Offline", 2, Join(dir, L"FromDust.CommunityPatch.ini").c_str()))) {
         int r = steamrecord::Record(dir.c_str());
         if (r == 1) Say(L"Steam's Ubisoft Connect install step recorded as done");
         else if (r < 0) Say(L"could not record Steam's Ubisoft Connect install step (the patch tries again when the game starts)");

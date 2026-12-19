@@ -303,7 +303,7 @@ The pictures are fetched the first time the page opens and kept in `FromDust.Com
 
 - The patch is a `dinput8.dll` next to the game. It changes nothing in the game's own files except, if you allow it, the 4 GB memory flag of `From_Dust.exe` (a backup is kept).
 - **Start without Ubisoft Connect** (`[General] Offline=2`) works also on a new install or a new Proton prefix. To bring saved games over from Ubisoft's cloud, set it to sign in once (`Offline=1`).
-- On Steam, the Ubisoft Connect installer no longer pops up before every start. Steam runs it until it is recorded as done; with `Offline=2` the patch and the Windows setup record it, and take that record back if you set `Offline` lower or uninstall the patch.
+- On Steam, the Ubisoft Connect installer no longer pops up before every start. Steam runs it until it is recorded as done. When it isn't needed (`Offline=2`, or Ubisoft Connect is installed already) the patch and the Windows setup record it, and they take that record back if the game would need Ubisoft Connect and it isn't installed, or if you uninstall the patch.
 - A Steam file check puts back the original `From_Dust.exe`, without the 4 GB flag. Run the setup again to set it.
 - The upscaled textures are built on your PC from your own game files: nothing is downloaded.
 
