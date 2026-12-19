@@ -4,7 +4,7 @@
 
 ### From Dust on PC, fixed for today: controllers, 4K, higher frame rates, upscaling, a sandbox and more.
 
-**Version 1.0.2.** A free, open-source patch for the Steam and Ubisoft Connect versions of From Dust, for Windows, Linux and Steam Deck. Every setting is in the game, under **Help & Options → Community Patch Settings**.
+**Version 1.0.3.** A free, open-source patch for the Steam and Ubisoft Connect versions of From Dust, for Windows, Linux and Steam Deck. Every setting is in the game, under **Help & Options → Community Patch Settings**.
 
 [<img src="https://img.shields.io/badge/Automatic%20setup-Windows-e2b05c?style=for-the-badge&logo=windows&logoColor=white&labelColor=0d0b09" alt="Automatic setup for Windows" height="44">](https://github.com/TekRantGaming/From-Dust-Community-Patch/releases/latest)
 &nbsp;
@@ -45,7 +45,7 @@
 | 🏝️ **Sandbox mode**: every map with all powers and natural events | 🛠️ **The developers' world editor** (F2) and unlockable maps | ⏭️ **Skip** the logos, videos and cutscenes, also with controller buttons |
 | 🔌 **No Ubisoft Connect**: no sign-in, and no installer popup on Steam | 🐧 **Linux and Steam Deck** with an AppImage setup | ⚙️ **Community Patch Settings** in the game, with a line explaining every setting |
 | 🪟 **Borderless full screen** with instant Alt+Tab | 📦 **Automatic setup** that finds the game, keeps your settings and uninstalls cleanly | 🧡 **More from TRG Studios**: our other open-source game projects |
-| 🏆 **The Xbox 360 achievements**: all 12, with their original icons, a popup and a chime | | |
+| 🏆 **The Xbox 360 achievements**: all 12, with their original icons, a popup and a chime | 🔄 **Updates itself**: the main menu offers each new version and installs it, keeping your settings | |
 
 ## What's new in 1.0.3
 
@@ -110,9 +110,9 @@ Download from the [**latest release**](https://github.com/TekRantGaming/From-Dus
 
 | File | For |
 | --- | --- |
-| `FromDust.CommunityPatch-1.0.2-Automatic-Setup-Windows.exe` | Windows: finds the game and installs the patch |
-| `FromDust.CommunityPatch-1.0.2-Automatic-Setup-Linux.AppImage` | Linux and Steam Deck: the same, for Steam under Proton |
-| `FromDust.CommunityPatch-1.0.2-Manual-Installation-Windows-Linux.zip` | Everyone: copy the files into the game folder yourself |
+| `FromDust.CommunityPatch-1.0.3-Automatic-Setup-Windows.exe` | Windows: finds the game and installs the patch |
+| `FromDust.CommunityPatch-1.0.3-Automatic-Setup-Linux.AppImage` | Linux and Steam Deck: the same, for Steam under Proton |
+| `FromDust.CommunityPatch-1.0.3-Manual-Installation-Windows-Linux.zip` | Everyone: copy the files into the game folder yourself |
 
 ### Windows
 
