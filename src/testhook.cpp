@@ -224,20 +224,20 @@ void TestFrame() {
 bool TestShotPending() { return g_test && (g_shot || g_burst); }
 
 static void BurstFrame(IDirect3DDevice9* dev) {
-    static IDirect3DSurface9 *full, *small, *sys;
+    static IDirect3DSurface9 *full, *half, *sys;
     IDirect3DSurface9* bb = nullptr;
     if (FAILED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb))) return;
     D3DSURFACE_DESC d;
     bb->GetDesc(&d);
     if (!full) dev->CreateRenderTarget(d.Width, d.Height, d.Format, D3DMULTISAMPLE_NONE, 0, FALSE, &full, nullptr);
-    if (!small) dev->CreateRenderTarget(BW, BH, D3DFMT_X8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE, &small, nullptr);
+    if (!half) dev->CreateRenderTarget(BW, BH, D3DFMT_X8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE, &half, nullptr);
     if (!sys) dev->CreateOffscreenPlainSurface(BW, BH, D3DFMT_X8R8G8B8, D3DPOOL_SYSTEMMEM, &sys, nullptr);
     int i = g_burstN - g_burst;
     LARGE_INTEGER t, f;
     QueryPerformanceCounter(&t);
     QueryPerformanceFrequency(&f);
-    if (full && small && sys && SUCCEEDED(dev->StretchRect(bb, nullptr, full, nullptr, D3DTEXF_NONE)) &&
-        SUCCEEDED(dev->StretchRect(full, nullptr, small, nullptr, D3DTEXF_LINEAR)) && SUCCEEDED(dev->GetRenderTargetData(small, sys))) {
+    if (full && half && sys && SUCCEEDED(dev->StretchRect(bb, nullptr, full, nullptr, D3DTEXF_NONE)) &&
+        SUCCEEDED(dev->StretchRect(full, nullptr, half, nullptr, D3DTEXF_LINEAR)) && SUCCEEDED(dev->GetRenderTargetData(half, sys))) {
         D3DLOCKED_RECT lr;
         if (SUCCEEDED(sys->LockRect(&lr, nullptr, D3DLOCK_READONLY))) {
             uint8_t* o = g_burstData + (size_t)i * BW * BH * 3;

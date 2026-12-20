@@ -23,6 +23,7 @@
 // private data (released with it). SetTexture (render.cpp) then binds that one. The game keeps its
 // own texture and never sees the difference: coordinates are 0 to 1 at any size. Nothing is made
 // when less than kKeepFree of the 4 GB address space would be left.
+#define NOMINMAX                                  // std::min and std::max, not windows.h's macros (MSVC)
 #include "common.h"
 #include <d3d9.h>
 #include <d3d11.h>
