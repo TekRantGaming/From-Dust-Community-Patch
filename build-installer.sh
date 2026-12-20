@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the release: build/release/FromDust.CommunityPatch-<version>-Automatic-Setup-Windows.exe (the installer, with the
 # patch inside) and build/release/FromDust.CommunityPatch-<version>-Manual-Installation-Windows-Linux.zip (the same files, to copy by hand).
-# Run build-clang.sh first. CLANG_BIN as for build-clang.sh. HUD_BIN: the HUD button atlas made by
+# Run build-clang.sh first. CLANG_BIN as for build-clang.sh. Needs Visual Studio (Build Tools) with the C++ tools. HUD_BIN: the HUD button atlas made by
 # tools/prompts/gen_hud.py from the game's files (default: ../work/prompts/out/).
 set -e
 cd "$(dirname "$0")"
@@ -28,11 +28,8 @@ abs() { (cd "$(dirname "$1")" && echo "$(pwd -W 2>/dev/null || pwd)/$(basename "
     done
 } > build/payload.rc
 
-"${B}i686-w64-mingw32-windres" -I build -I installer installer/installer.rc -O coff -o build/installer_res.o
-"${B}i686-w64-mingw32-clang++" -std=c++17 -O2 -municode -mwindows -static -static-libgcc -static-libstdc++ \
-    -Wno-missing-braces -Wno-unused-function \
-    installer/installer.cpp build/installer_res.o -o "build/release/FromDust.CommunityPatch-$V-Automatic-Setup-Windows.exe" \
-    -luser32 -lgdi32 -lshell32 -lole32 -ladvapi32 -lversion -limagehlp -lwinhttp
+# The setup is built with Visual Studio (64-bit, /MD): see installer/build-msvc.bat for why.
+cmd.exe //c "$(cygpath -w installer/build-msvc.bat)" "$(cygpath -w "build/release/FromDust.CommunityPatch-$V-Automatic-Setup-Windows.exe")"
 echo "built build/release/FromDust.CommunityPatch-$V-Automatic-Setup-Windows.exe"
 
 # the zip: the instructions, and the files in a folder to drag into the game's folder

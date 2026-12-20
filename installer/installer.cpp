@@ -18,8 +18,6 @@
 #include <winhttp.h>
 #include <shellapi.h>
 #include <shobjidl.h>
-#include <tlhelp32.h>
-#include <imagehlp.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -41,7 +39,6 @@
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "version.lib")
-#pragma comment(lib, "imagehlp.lib")
 #pragma comment(lib, "winhttp.lib")
 #endif
 
@@ -136,7 +133,16 @@ std::string ReadText(const std::wstring& path, size_t cap = 4 << 20) {
 }
 
 // Under Wine (Proton, Lutris, Bottles), Z: is the Linux file system's root.
-bool UnderWine() { return GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr; }
+// Wine (and Proton) keeps its settings under HKCU\Software\Wine.
+bool UnderWine() {
+    static int w = -1;
+    if (w < 0) {
+        HKEY k;
+        w = RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Wine", 0, KEY_READ, &k) == ERROR_SUCCESS;
+        if (w) RegCloseKey(k);
+    }
+    return w == 1;
+}
 std::wstring FromUnix(const std::wstring& p) {
     std::wstring r = L"Z:" + p;
     for (auto& c : r) if (c == L'/') c = L'\\';
@@ -254,24 +260,13 @@ void Say(const wchar_t* fmt, ...) {
 struct Result { bool ok; bool denied; std::wstring message; };
 typedef void (*Progress)(float done, const wchar_t* step);
 
+// The game is running from `dir` when its exe can't be opened for writing: Windows keeps a running program's
+// file from being written ("in use"). No other program is looked at.
 bool GameRunning(const std::wstring& dir) {
-    HANDLE s = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (s == INVALID_HANDLE_VALUE) return false;
-    PROCESSENTRY32W e = { sizeof e };
-    bool running = false;
-    for (BOOL ok = Process32FirstW(s, &e); ok && !running; ok = Process32NextW(s, &e)) {
-        if (_wcsicmp(e.szExeFile, kExe)) continue;
-        running = true;                                // a From Dust from another folder counts too: it may be this one
-        HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, e.th32ProcessID);
-        if (p) {
-            wchar_t path[MAX_PATH * 2];
-            DWORD n = MAX_PATH * 2;
-            if (QueryFullProcessImageNameW(p, 0, path, &n)) running = Lower(Norm(path)) == Lower(Join(dir, kExe));
-            CloseHandle(p);
-        }
-    }
-    CloseHandle(s);
-    return running;
+    HANDLE h = CreateFileW(Join(dir, kExe).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h != INVALID_HANDLE_VALUE) { CloseHandle(h); return false; }
+    return GetLastError() == ERROR_SHARING_VIOLATION;
 }
 
 Result Fail(DWORD e, const std::wstring& what) {
@@ -301,6 +296,24 @@ DWORD WriteAll(const std::wstring& path, const void* data, DWORD size) {
     return e;
 }
 
+// The PE header checksum (the linker's algorithm): 16-bit words summed with carry, the checksum field
+// itself counted as 0, plus the file's size.
+bool PeChecksum(const std::wstring& exe, uint32_t pe, DWORD& sum) {
+    std::string s = ReadText(exe, 256 << 20);
+    if (s.size() < pe + 0x5c) return false;
+    uint64_t t = 0;
+    size_t n = s.size(), at = pe + 0x58;
+    for (size_t i = 0; i < n; i += 2) {
+        if (i >= at && i < at + 4) continue;
+        uint32_t w = (uint8_t)s[i] | (i + 1 < n ? (uint32_t)(uint8_t)s[i + 1] << 8 : 0);
+        t += w;
+        t = (t & 0xffff) + (t >> 16);
+    }
+    t = (t & 0xffff) + (t >> 16);
+    sum = (DWORD)(t + n);
+    return true;
+}
+
 // Large address aware: lets the 32-bit game use 4 GB instead of 2 (the upscaled textures need it).
 DWORD SetLargeAddressAware(const std::wstring& exe, bool on, bool* changed) {
     *changed = false;
@@ -324,8 +337,8 @@ DWORD SetLargeAddressAware(const std::wstring& exe, bool on, bool* changed) {
     }
     CloseHandle(h);
     if (e || !*changed) return e;
-    DWORD oldSum, newSum;                                 // the header checksum, as the linker writes it
-    if (MapFileAndCheckSumW(exe.c_str(), &oldSum, &newSum) != CHECKSUM_SUCCESS) return 0;
+    DWORD newSum;                                         // the header checksum, as the linker writes it
+    if (!PeChecksum(exe, pe, newSum)) return 0;
     h = CreateFileW(exe.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     if (h == INVALID_HANDLE_VALUE) return 0;
     DWORD put;
@@ -512,7 +525,7 @@ void ChooseFace() {
     HDC dc = GetDC(nullptr);
     static const wchar_t* const windows[] = { L"Bahnschrift", L"Segoe UI", L"Tahoma", L"Arial" };
     static const wchar_t* const wine[] = { L"Arial", L"Liberation Sans", L"Tahoma" };
-    bool w = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
+    bool w = UnderWine();
     for (const wchar_t* face : w ? std::vector<const wchar_t*>(wine, wine + 3) : std::vector<const wchar_t*>(windows, windows + 4)) {
         LOGFONTW lf = {};
         lf.lfCharSet = DEFAULT_CHARSET;

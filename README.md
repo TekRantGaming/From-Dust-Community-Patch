@@ -4,7 +4,7 @@
 
 ### From Dust on PC, fixed for today: controllers, 4K, higher frame rates, upscaling, a sandbox and more.
 
-**Version 1.0.3.** A free, open-source patch for the Steam and Ubisoft Connect versions of From Dust, for Windows, Linux and Steam Deck. Every setting is in the game, under **Help & Options → Community Patch Settings**.
+**Version 1.0.4.** A free, open-source patch for the Steam and Ubisoft Connect versions of From Dust, for Windows, Linux and Steam Deck. Every setting is in the game, under **Help & Options → Community Patch Settings**.
 
 [<img src="https://img.shields.io/badge/Automatic%20setup-Windows-e2b05c?style=for-the-badge&logo=windows&logoColor=white&labelColor=0d0b09" alt="Automatic setup for Windows" height="44">](https://github.com/TekRantGaming/From-Dust-Community-Patch/releases/latest)
 &nbsp;
@@ -47,7 +47,7 @@
 | 🪟 **Borderless full screen** with instant Alt+Tab | 📦 **Automatic setup** that finds the game, keeps your settings and uninstalls cleanly | 🧡 **More from TRG Studios**: our other open-source game projects |
 | 🏆 **The Xbox 360 achievements**: all 12, with their original icons, a popup and a chime | 🔄 **Updates itself**: the main menu offers each new version and installs it, keeping your settings | |
 
-## What's new in 1.0.3
+## What's new in 1.0.4
 
 <div align="center">
 
@@ -56,6 +56,7 @@
 
 </div>
 
+- **1.0.4: The Windows setup no longer sets off antivirus warnings.** A few antivirus engines that judge programs with machine learning (Trapmine, and sometimes Microsoft Defender's "Wacatac.B!ml") flagged the setup as suspicious, although it does nothing harmful. Test builds showed the cause was how the setup was compiled, not what it does, so it is now built as a 64-bit program with Microsoft's own compiler. VirusTotal: [0 of the engines flag it](https://www.virustotal.com/gui/file/114192997669e67d063a32c478b7b7a4e6ff2bc1f7637ff3934a5f783597f9e3). The setup also no longer looks through other running programs to see whether the game is open; it simply checks whether `From_Dust.exe` is in use.
 - **1.0.3: The Xbox 360 achievements.** All twelve (200 G), unlocked by the game's own rules, with a popup and a chime, and an **Achievements** page in the main menu. See [Achievements](#achievements).
 - **1.0.3: Updates from inside the game.** When a new version is out, the main menu offers it: **Update now** downloads and installs it (your settings stay), then **Restart the game**. The setups also check, and offer the newest one when they are out of date. See [Updating](#updating).
 - **1.0.3: Fixed: grey edges around palm leaves** and other cut-out textures (cactus, clothing, the totem ghost) with **Upscaled textures** on. Textures you already built are fixed by themselves in the background the first time the game starts. Thanks to Steam user Rheinheld for the report.
@@ -110,9 +111,9 @@ Download from the [**latest release**](https://github.com/TekRantGaming/From-Dus
 
 | File | For |
 | --- | --- |
-| `FromDust.CommunityPatch-1.0.3-Automatic-Setup-Windows.exe` | Windows: finds the game and installs the patch |
-| `FromDust.CommunityPatch-1.0.3-Automatic-Setup-Linux.AppImage` | Linux and Steam Deck: the same, for Steam under Proton |
-| `FromDust.CommunityPatch-1.0.3-Manual-Installation-Windows-Linux.zip` | Everyone: copy the files into the game folder yourself |
+| `FromDust.CommunityPatch-1.0.4-Automatic-Setup-Windows.exe` | Windows: finds the game and installs the patch |
+| `FromDust.CommunityPatch-1.0.4-Automatic-Setup-Linux.AppImage` | Linux and Steam Deck: the same, for Steam under Proton |
+| `FromDust.CommunityPatch-1.0.4-Manual-Installation-Windows-Linux.zip` | Everyone: copy the files into the game folder yourself |
 
 ### Windows
 
@@ -125,6 +126,7 @@ Run the setup. It finds From Dust in your Steam libraries and in Ubisoft Connect
 - It can let `From_Dust.exe` use 4 GB of memory, which the upscaled textures need. It keeps `From_Dust.exe.backup` and clears the flag again when you uninstall.
 - It asks for administrator rights only when Windows refuses a write, for example in `C:\Program Files (x86)`.
 - The setup isn't signed, so Windows SmartScreen may warn you about it. Choose **More info → Run anyway**.
+- It needs 64-bit Windows 10 or 11 and Microsoft's Visual C++ runtime, which almost every PC already has from other games. If Windows says `VCRUNTIME140.dll` or `MSVCP140.dll` is missing, install the [Visual C++ Redistributable (x64)](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) from Microsoft, or use the zip.
 
 <br clear="right">
 

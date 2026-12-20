@@ -13,7 +13,7 @@ BEGIN
             VALUE "CompanyName", "From Dust: Community Patch contributors"
             VALUE "FileDescription", "From Dust: Community Patch"
             VALUE "FileVersion", VERSION
-            VALUE "LegalCopyright", "MIT License"
+            VALUE "LegalCopyright", "GPL-3.0-or-later. A fan project, not affiliated with Ubisoft."
             VALUE "OriginalFilename", "dinput8.dll"
             VALUE "ProductName", "From Dust: Community Patch"
             VALUE "ProductVersion", VERSION

@@ -18,12 +18,12 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "CompanyName", "TRG"
-            VALUE "FileDescription", "From Dust Community Patch installer"
+            VALUE "CompanyName", "TRG Studios"
+            VALUE "FileDescription", "From Dust: Community Patch setup"
             VALUE "FileVersion", VERSION
-            VALUE "LegalCopyright", "MIT License"
+            VALUE "LegalCopyright", "GPL-3.0-or-later. A fan project, not affiliated with Ubisoft."
             VALUE "OriginalFilename", "FromDust.CommunityPatch-Automatic-Setup-Windows.exe"
-            VALUE "ProductName", "From Dust Community Patch by TRG"
+            VALUE "ProductName", "From Dust: Community Patch"
             VALUE "ProductVersion", VERSION
         END
     END
